@@ -58,3 +58,35 @@ class ResolucionValidadaSerializer(serializers.Serializer):
     rango_hasta = serializers.IntegerField(allow_null=True)
     vigente_desde = serializers.DateField(allow_null=True)
     vigente_hasta = serializers.DateField(allow_null=True)
+
+
+class ResolucionConsultadaSerializer(serializers.Serializer):
+    """Una resolución tal como la devuelve la DIAN, sin su clave técnica."""
+
+    prefijo = serializers.CharField(allow_blank=True)
+    numero_resolucion = serializers.CharField()
+    fecha_resolucion = serializers.DateField(allow_null=True)
+    rango_desde = serializers.IntegerField()
+    rango_hasta = serializers.IntegerField()
+    vigente_desde = serializers.DateField(allow_null=True)
+    vigente_hasta = serializers.DateField(allow_null=True)
+    tiene_clave_tecnica = serializers.BooleanField()
+
+
+class SoftwareConsultadoSerializer(serializers.Serializer):
+    """Lo que la DIAN respondió para un software del emisor."""
+
+    id = serializers.IntegerField()
+    tipo = serializers.CharField()
+    identificador = serializers.CharField()
+    ambiente = serializers.IntegerField()
+    codigo = serializers.CharField(allow_blank=True)
+    descripcion = serializers.CharField(allow_blank=True)
+    resoluciones = ResolucionConsultadaSerializer(many=True)
+
+
+class ResolucionesConsultadasSerializer(serializers.Serializer):
+    """Lo que devuelve ``software/resolucion-consulta``."""
+
+    emisor = serializers.IntegerField()
+    softwares = SoftwareConsultadoSerializer(many=True)

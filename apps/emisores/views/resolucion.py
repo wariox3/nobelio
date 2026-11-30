@@ -1,43 +1,24 @@
 """API de resoluciones de numeración."""
-from datetime import date
-
-import requests
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import serializers as drf_serializers
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 
 from apps.catalogos.models import TipoFactura
-from apps.dian import servicios as dian
-from apps.dian import soap
 from apps.emisores import models, serializers
 from apps.emisores.servicios import crear_documento_de_prueba
-from apps.emisores.servicios.resolucion_pruebas import (
-    RESOLUCION_POR_TIPO_DE_SOFTWARE,
-)
-from apps.nucleo.api import ErrorPasarela, ErrorSolicitud, entero_de_query
-from apps.nucleo.entorno import ambiente_segun_habilitacion
-from apps.seguridad.alcance import AlcanceEmisorMixin, exigir_alcance
+from apps.emisores.views.consulta_rangos import ConsultaRangosMixin, a_fecha
+from apps.nucleo.api import ErrorSolicitud, entero_de_query
+from apps.seguridad.alcance import AlcanceEmisorMixin
 
 
 # Lo que `validar` compara entre lo que envía quien llama y lo registrado.
 CAMPOS_A_CONTRASTAR = ("rango_desde", "rango_hasta", "vigente_desde", "vigente_hasta")
 
 
-def _a_fecha(valor: str):
-    """Convierte una fecha de la DIAN (ISO, con o sin hora) a ``date``."""
-    if not valor:
-        return None
-    try:
-        return date.fromisoformat(valor[:10])
-    except ValueError:
-        return None
-
-
-class ResolucionViewSet(AlcanceEmisorMixin, viewsets.ModelViewSet):
+class ResolucionViewSet(AlcanceEmisorMixin, ConsultaRangosMixin, viewsets.ModelViewSet):
     queryset = models.Resolucion.objects.select_related("emisor", "tipo_factura")
     serializer_class = serializers.ResolucionSerializer
 
@@ -279,39 +260,6 @@ class ResolucionViewSet(AlcanceEmisorMixin, viewsets.ModelViewSet):
 
         return emisor, creadas
 
-    def _emisor_indicado(self, valor):
-        """El emisor con ese id, si existe y está al alcance del solicitante."""
-        if valor in (None, ""):
-            raise ValidationError(
-                {"emisor": "El parámetro 'emisor' es obligatorio."}
-            )
-        try:
-            pk = int(valor)
-        except (TypeError, ValueError):
-            raise ValidationError({"emisor": "Debe ser un número entero."})
-        emisor = models.Emisor.objects.filter(pk=pk).first()
-        if emisor is None:
-            raise NotFound(f"No existe un emisor con id {pk}.")
-        exigir_alcance(self.request, emisor)
-        return emisor
-
-    def _softwares_con_resolucion(self, emisor):
-        """Los softwares del emisor que se numeran con resolución (aceptados o
-        no), cada uno con su código de tipo de factura."""
-        softwares = list(
-            models.SoftwareDian.objects
-            .filter(emisor=emisor, tipo__in=RESOLUCION_POR_TIPO_DE_SOFTWARE)
-            .select_related("emisor")
-            .order_by("tipo")
-        )
-        if not softwares:
-            raise ErrorSolicitud(
-                "El emisor no tiene ningún software que se numere con "
-                "resolución (facturación o documento equivalente).",
-                code="sin_software",
-            )
-        return [(s, self._codigo_tipo_factura(s)) for s in softwares]
-
     def _validar_una(self, pedida, registradas):
         """El resultado de ``validar`` para una resolución de la lista."""
         candidatas = registradas.get(pedida["numero_resolucion"], [])
@@ -339,16 +287,6 @@ class ResolucionViewSet(AlcanceEmisorMixin, viewsets.ModelViewSet):
             },
         }
 
-    def _codigo_tipo_factura(self, software):
-        """El código de tipo de factura con el que entran los rangos del software."""
-        receta = RESOLUCION_POR_TIPO_DE_SOFTWARE.get(software.tipo)
-        if receta is None:
-            raise ErrorSolicitud(
-                f"El software de {software.get_tipo_display().lower()} no se "
-                f"numera con resolución: no tiene rangos que consultar."
-            )
-        return receta["codigo_tipo_factura"]
-
     def _crear_las_que_falten(self, software, tipo_factura, respuesta):
         """Crea las resoluciones de ``respuesta`` que el emisor aún no tiene."""
         emisor = software.emisor
@@ -369,11 +307,11 @@ class ResolucionViewSet(AlcanceEmisorMixin, viewsets.ModelViewSet):
                 tipo_factura=tipo_factura,
                 prefijo=r.prefijo,
                 numero_resolucion=r.numero_resolucion,
-                fecha_resolucion=_a_fecha(r.fecha_resolucion),
+                fecha_resolucion=a_fecha(r.fecha_resolucion),
                 rango_desde=r.rango_desde,
                 rango_hasta=r.rango_hasta,
-                vigente_desde=_a_fecha(r.vigente_desde),
-                vigente_hasta=_a_fecha(r.vigente_hasta),
+                vigente_desde=a_fecha(r.vigente_desde),
+                vigente_hasta=a_fecha(r.vigente_hasta),
                 clave_tecnica=r.clave_tecnica,
                 activa=True,
                 # El mismo con el que se consultó: de ahí salieron estos rangos.
@@ -381,31 +319,3 @@ class ResolucionViewSet(AlcanceEmisorMixin, viewsets.ModelViewSet):
             )
             for r in nuevos
         ]
-
-    def _ambiente_de(self, software):
-        """El ambiente DIAN en el que están los rangos de ese software.
-
-        Habilitado para esa operación, sus prefijos están en producción;
-        mientras no, en habilitación. En dev y test se consulta siempre ahí.
-        """
-        return ambiente_segun_habilitacion(
-            software.emisor.habilitado_para(software.tipo)
-        )
-
-    def _consultar(self, software):
-        """Llama a la DIAN; devuelve un ``RespuestaRangos`` o lanza la excepción."""
-        try:
-            return dian.consultar_rangos_numeracion(
-                software.emisor, software=software,
-                ambiente=self._ambiente_de(software),
-            )
-        except dian.ErrorEmision as exc:
-            raise ErrorSolicitud(str(exc))
-        except requests.HTTPError as exc:
-            # La DIAN suele responder 500 con un soap:Fault que explica la causa.
-            fault = ""
-            if exc.response is not None:
-                fault = soap.extraer_fault(exc.response.content)
-            raise ErrorPasarela(f"La DIAN rechazó la consulta: {fault or exc}")
-        except requests.RequestException as exc:
-            raise ErrorPasarela(f"Error al comunicarse con la DIAN: {exc}")

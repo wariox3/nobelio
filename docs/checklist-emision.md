@@ -217,6 +217,12 @@ sin certificado cargado y vigente responde 400.
 Hay dos vías. La recomendada es traer los datos directamente de la DIAN
 (incluida la **clave técnica**, que no se puede cargar manualmente por la API):
 
+- [ ] `GET /api/emisores/software/resolucion-consulta/?emisor=<id>` → consulta
+      en la DIAN (`GetNumberingRange`) las resoluciones del emisor, **sin
+      guardar nada**, separadas por software (facturación y documento
+      equivalente). Sirve para ver a qué software está asociada cada una antes
+      de importarla. La clave técnica no se expone: `tiene_clave_tecnica` solo
+      dice si la DIAN la devolvió.
 - [ ] `POST /api/emisores/resolucion/importar-dian/` con
       `{"emisor": <id>}` → recorre **todos** los softwares del emisor que se
       numeran con resolución (facturación y documento equivalente, con el Set

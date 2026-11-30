@@ -8,6 +8,7 @@ from .emisor import (
     EmisorSerializer,
 )
 from .resolucion import (
+    ResolucionesConsultadasSerializer,
     ResolucionSerializer,
     ResolucionValidadaSerializer,
     ValidarResolucionesSerializer,
@@ -26,6 +27,7 @@ __all__ = [
     "CertificadoSerializer",
     "ResolucionSerializer",
     "ResolucionValidadaSerializer",
+    "ResolucionesConsultadasSerializer",
     "ValidarResolucionesSerializer",
     "WebhookSerializer",
     "WebhookAvisoSerializer",

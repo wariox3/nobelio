@@ -12,7 +12,7 @@ from apps.documentos.tests_utils import crear_catalogos_minimos, crear_certifica
 from apps.emisores.models import Emisor, Resolucion, SoftwareDian
 from apps.nucleo.models import Ambiente
 
-CONSULTAR = "apps.emisores.views.resolucion.dian.consultar_rangos_numeracion"
+CONSULTAR = "apps.emisores.views.consulta_rangos.dian.consultar_rangos_numeracion"
 
 
 def _crear_emisor(cat, nit="901192048", **extra):

@@ -1,6 +1,11 @@
 """API del software DIAN del emisor."""
 from django.db import IntegrityError, transaction
-from drf_spectacular.utils import extend_schema, inline_serializer
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import (
+    OpenApiParameter,
+    extend_schema,
+    inline_serializer,
+)
 from rest_framework import serializers as drf_serializers
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
@@ -16,11 +21,12 @@ from apps.emisores.servicios import (
     sembrar_documentos_de_prueba,
     sembrar_resolucion_de_pruebas,
 )
+from apps.emisores.views.consulta_rangos import ConsultaRangosMixin, a_fecha
 from apps.nucleo.api import ErrorSolicitud, entero_de_query
 from apps.seguridad.alcance import AlcanceEmisorMixin
 
 
-class SoftwareDianViewSet(AlcanceEmisorMixin, viewsets.ModelViewSet):
+class SoftwareDianViewSet(AlcanceEmisorMixin, ConsultaRangosMixin, viewsets.ModelViewSet):
     serializer_class = serializers.SoftwareDianSerializer
     queryset = models.SoftwareDian.objects.select_related("emisor")
 
@@ -281,6 +287,72 @@ class SoftwareDianViewSet(AlcanceEmisorMixin, viewsets.ModelViewSet):
             "set_pruebas_aceptado": software.set_pruebas_aceptado,
             "documentos": documentos,
         })
+
+    @extend_schema(
+        parameters=[OpenApiParameter(
+            "emisor", OpenApiTypes.INT, OpenApiParameter.QUERY, required=True,
+            description="Id del emisor cuyas resoluciones se consultan.",
+        )],
+        responses=serializers.ResolucionesConsultadasSerializer,
+        filters=False,
+    )
+    @action(
+        detail=False, methods=["get"], url_path="resolucion-consulta",
+        pagination_class=None,
+    )
+    def resolucion_consulta(self, request):
+        """Consulta en la DIAN las resoluciones del emisor, sin guardar nada.
+
+        ``GET /api/emisores/software/resolucion-consulta/?emisor=<id>``
+
+        Va directo a la DIAN (``GetNumberingRange``): no lee ni crea
+        resoluciones en nobelio. Para guardarlas está
+        ``POST /api/emisores/resolucion/importar-dian/``.
+
+        La DIAN responde por software, así que se consulta con cada software
+        del emisor que se numera con resolución —facturación y documento
+        equivalente; el de nómina no— y la respuesta va separada por software:
+        así se ve a cuál está asociada cada resolución. Una asociada a los dos
+        sale en los dos. Sin ninguno responde 400 (``sin_software``).
+
+        Un software sin resoluciones no es un error: va con la lista vacía y el
+        motivo de la DIAN en ``descripcion``. Si la DIAN no responde o rechaza
+        la consulta de alguno, responde 502.
+
+        ``ambiente`` es aquel en el que se consultó: producción si el emisor ya
+        está habilitado para esa operación y habilitación si no (en ``dev`` y
+        ``test``, siempre habilitación).
+
+        La clave técnica no se expone: ``tiene_clave_tecnica`` solo dice si la
+        DIAN la devolvió.
+        """
+        emisor = self._emisor_indicado(request.query_params.get("emisor"))
+        softwares = []
+        for software, _ in self._softwares_con_resolucion(emisor):
+            respuesta = self._consultar(software)
+            softwares.append({
+                "id": software.pk,
+                "tipo": software.tipo,
+                "identificador": software.identificador,
+                "ambiente": self._ambiente_de(software),
+                "codigo": respuesta.codigo,
+                "descripcion": respuesta.descripcion,
+                "resoluciones": [
+                    {
+                        "prefijo": r.prefijo,
+                        "numero_resolucion": r.numero_resolucion,
+                        "fecha_resolucion": a_fecha(r.fecha_resolucion),
+                        "rango_desde": r.rango_desde,
+                        "rango_hasta": r.rango_hasta,
+                        "vigente_desde": a_fecha(r.vigente_desde),
+                        "vigente_hasta": a_fecha(r.vigente_hasta),
+                        "tiene_clave_tecnica": bool(r.clave_tecnica),
+                    }
+                    for r in respuesta.rangos
+                ],
+            })
+        datos = {"emisor": emisor.pk, "softwares": softwares}
+        return Response(serializers.ResolucionesConsultadasSerializer(datos).data)
 
     def perform_destroy(self, instance):
         """Borra el software, salvo que ya esté habilitado o en producción.
