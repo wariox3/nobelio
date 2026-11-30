@@ -298,10 +298,11 @@ con los otros dos; otro valor responde 400.
   propio documento. Se admiten 10 (estándar), 9 (AIU) y 12 (transporte); 11
   (mandatos) y 13 (cambiario) están en el catálogo pero responden 400 hasta que
   se construyan sus grupos del XML.
-  - **AIU (9):** alguna línea —la de Administración— lleva una `nota` que
-    empieza por «Contrato de servicios AIU por concepto de:» seguida del objeto
-    del contrato (regla FAV03). Las líneas cuyo concepto no forma parte de la
-    base gravable van sin impuestos (FAX01): eso lo decide el ERP.
+  - **AIU (9):** la `nota` de la línea es opcional. La regla FAV03 pide que la
+    de Administración empiece por «Contrato de servicios AIU por concepto de:»
+    y el objeto del contrato, pero es notificación, no rechazo, y nobelio no la
+    exige. Las líneas cuyo concepto no forma parte de la base gravable van sin
+    impuestos (FAX01): eso lo decide el ERP.
   - **Transporte (12):** cada línea que factura una remesa del RNDC trae
     `remesa` con `radicado` (entero hasta 100.000 millones), `consecutivo`
     (alfanumérico, hasta 15), `valor_flete` y `cantidad` (enteros mayores que

@@ -13,10 +13,12 @@ class TipoOperacion(ElementoCatalogo):
     del propio documento —con o sin factura referenciada, país del vendedor—.
     """
 
-    # Los códigos que el XML trata aparte (anexo FE 1.9, numeral 19.2 y regla
-    # FAV03). El catálogo trae la lista entera de la DIAN, pero la API solo
-    # admite los de `ADMITIDOS`: mandatos (11) y cambiario (13) exigen grupos
-    # del XML que nobelio todavía no construye.
+    # Los códigos con nombre propio en el código (anexo FE 1.9; el transporte, en
+    # el numeral 19.2). El AIU no exige nada más: la nota de la regla FAV03 es
+    # notificación y nobelio no la pide, es opcional.
+    # El catálogo trae la lista entera de la DIAN, pero la API solo admite los
+    # de `ADMITIDOS`: mandatos (11) y cambiario (13) exigen grupos del XML que
+    # nobelio todavía no construye.
     AIU = "09"
     ESTANDAR = "10"
     TRANSPORTE = "12"

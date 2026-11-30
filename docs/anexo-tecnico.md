@@ -178,7 +178,9 @@ consultado el 2026-11-17), páginas citadas abajo.
 **AIU (09).**
 - FAV03 (Notificación, pág. 126): `InvoiceLine/cbc:Note` de la línea de
   Administración «debe empezar por el texto: “Contrato de servicios AIU por
-  concepto de:”» y seguir con el objeto del contrato. nobelio lo exige al crear.
+  concepto de:”» y seguir con el objeto del contrato. Como es notificación y no
+  rechazo, nobelio no la exige (decisión de negocio): la `nota` de la línea es
+  opcional y, si viene, sale tal cual en el XML.
 - FAX01 (Rechazo, pág. 126): el `TaxTotal` de línea no se informa para «ítems
   cuyo concepto en contratos de AIU no haga parte de la base gravable». Lo
   decide el ERP al mandar los impuestos de cada línea.

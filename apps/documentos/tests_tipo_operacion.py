@@ -15,10 +15,8 @@ from apps.catalogos.carga import cargar
 from apps.catalogos.models import TipoOperacion
 from apps.documentos.models import Documento, DocumentoTipo
 from apps.documentos.serializers.documento import (
-    MENSAJE_AIU_SIN_NOTA,
     MENSAJE_REMESA_SOLO_EN_TRANSPORTE,
     MENSAJE_TRANSPORTE_SIN_REMESA,
-    TEXTO_NOTA_AIU,
     mensaje_tipo_operacion_no_admitido,
     mensaje_tipo_operacion_no_aplica,
 )
@@ -31,7 +29,7 @@ from apps.nucleo.serializers import CODIGO_CAMPO_DESCONOCIDO
 from apps.nucleo.tests_utils import codigos, errores_por_campo
 
 URL = "/api/documentos/documento/"
-NOTA_AIU = f"{TEXTO_NOTA_AIU} obra civil bodega 3"
+NOTA_AIU = "Contrato de servicios AIU por concepto de: obra civil bodega 3"
 REMESA = {
     "radicado": 37796060, "consecutivo": "REM12345", "valor_flete": 45000,
     "cantidad": 2500, "unidad": "KGM",
@@ -187,6 +185,7 @@ class TipoOperacionAPITests(APITestCase):
         self.assertRechazado(resp, "tipo_operacion", mensaje_tipo_operacion_no_aplica(tipo_nota))
 
     # --- AIU ---------------------------------------------------------------
+    # La nota de la regla FAV03 es notificación: nobelio no la exige.
 
     def test_aiu_con_la_nota_de_administracion(self):
         lineas = [self._linea(1, nota=NOTA_AIU), self._linea(2), self._linea(3)]
@@ -195,23 +194,39 @@ class TipoOperacionAPITests(APITestCase):
 
         self.assertCreado(resp)
         self.assertEqual(resp.data["tipo_operacion"], 9)
+        self.assertEqual(resp.data["detalles"][0]["nota"], NOTA_AIU)
 
     def test_aiu_sin_nota(self):
         resp = self._crear(tipo_operacion=9)
 
-        self.assertRechazado(resp, "detalles", MENSAJE_AIU_SIN_NOTA)
+        self.assertCreado(resp)
+        self.assertEqual(resp.data["tipo_operacion"], 9)
+        self.assertEqual(resp.data["detalles"][0]["nota"], "")
 
     def test_aiu_con_una_nota_que_no_empieza_por_el_texto(self):
-        lineas = [self._linea(1, nota=f"Administración. {NOTA_AIU}")]
+        nota = "SERVICIOS GENERALES DE ASEO Y LIMPIEZA."
+        lineas = [self._linea(1, nota=nota)]
 
         resp = self._crear(tipo_operacion=9, lineas=lineas)
 
-        self.assertRechazado(resp, "detalles", MENSAJE_AIU_SIN_NOTA)
+        self.assertCreado(resp)
+        self.assertEqual(resp.data["detalles"][0]["nota"], nota)
 
-    def test_la_nota_aiu_no_obliga_fuera_de_aiu(self):
-        resp = self._crear(tipo_operacion=10)
+    def test_aiu_en_una_linea_con_el_iva_sobre_una_base_menor(self):
+        """El AIU sumado en una sola línea: el IVA no va sobre toda la línea."""
+        linea = self._linea(
+            cantidad="1.00", valor_unitario="4069306.000000",
+            valor_total="4069306.00",
+            impuestos=[
+                {"tributo": self.cat["iva"].id, "base_gravable": "369937.00",
+                 "tarifa": "19.00", "valor": "70288.03"}
+            ],
+        )
+
+        resp = self._crear(tipo_operacion=9, lineas=[linea])
 
         self.assertCreado(resp)
+        self.assertEqual(resp.data["total_a_pagar"], "4139594.03")
 
     # --- Transporte ------------------------------------------------------
 
@@ -236,8 +251,6 @@ class TipoOperacionAPITests(APITestCase):
         for tipo in (None, 10, 9):
             with self.subTest(tipo_operacion=tipo):
                 extra = {"tipo_operacion": tipo} if tipo else {}
-                if tipo == 9:
-                    lineas[0]["nota"] = NOTA_AIU
 
                 resp = self._crear(lineas=copy.deepcopy(lineas), **extra)
 

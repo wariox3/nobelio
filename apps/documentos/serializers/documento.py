@@ -323,14 +323,6 @@ def mensaje_tipo_operacion_no_admitido(tipo_operacion):
     )
 
 
-# Regla FAV03 del anexo FE 1.9: en la factura AIU, la nota de la línea de
-# Administración empieza por este texto y sigue con el objeto del contrato.
-TEXTO_NOTA_AIU = "Contrato de servicios AIU por concepto de:"
-MENSAJE_AIU_SIN_NOTA = (
-    "Una factura AIU (tipo de operación 09) tiene que llevar en la línea de "
-    f"Administración una `nota` que empiece por «{TEXTO_NOTA_AIU}» seguida "
-    "del objeto del contrato (regla FAV03)."
-)
 MENSAJE_TRANSPORTE_SIN_REMESA = (
     "Una factura de transporte (tipo de operación 12) tiene que facturar al "
     "menos una remesa del RNDC: informe `remesa` en las líneas que la facturan. "
@@ -787,8 +779,9 @@ class DocumentoCrearSerializer(EstructuraEstricta, serializers.ModelSerializer):
           un documento soporte es «no residente», no «mandatos».
         - De la lista, solo los que nobelio sabe construir
           (``TipoOperacion.ADMITIDOS``): estándar, AIU y transporte.
-        - **AIU (09)**: alguna línea —la de Administración— lleva en su nota el
-          texto con que el anexo exige empezarla (regla FAV03).
+        - **AIU (09)**: nada más. El texto con que el anexo pide empezar la nota
+          de la línea de Administración (regla FAV03) es notificación, no
+          rechazo, y por decisión de negocio no se exige: la nota es opcional.
         - **Transporte (12)**: al menos una línea factura una remesa del RNDC;
           es lo que hace de la factura una de transporte de carga (numeral
           19.2). Las líneas sin remesa son servicios adicionales.
@@ -804,17 +797,11 @@ class DocumentoCrearSerializer(EstructuraEstricta, serializers.ModelSerializer):
             return
         tipo_operacion = attrs.get("tipo_operacion")
         if "detalles" in attrs:
-            lineas = [
-                (detalle.get("nota") or "", detalle.get("remesa"))
-                for detalle in attrs["detalles"]
-            ]
+            remesas = [detalle.get("remesa") for detalle in attrs["detalles"]]
         elif self.instance is not None:
-            lineas = [
-                (detalle.nota, detalle.remesa)
-                for detalle in self.instance.detalles.all()
-            ]
+            remesas = [detalle.remesa for detalle in self.instance.detalles.all()]
         else:
-            lineas = []
+            remesas = []
 
         if tipo_operacion is not None:
             if tipo is not None and tipo.codigo != models.DocumentoTipo.Codigo.FACTURA_VENTA:
@@ -830,19 +817,14 @@ class DocumentoCrearSerializer(EstructuraEstricta, serializers.ModelSerializer):
         if codigo != TipoOperacion.TRANSPORTE:
             errores = [
                 {"remesa": MENSAJE_REMESA_SOLO_EN_TRANSPORTE} if remesa else {}
-                for _, remesa in lineas
+                for remesa in remesas
             ]
             if any(errores):
                 raise serializers.ValidationError({"detalles": errores})
-        elif not any(remesa for _, remesa in lineas):
+        elif not any(remesas):
             raise serializers.ValidationError(
                 {"detalles": MENSAJE_TRANSPORTE_SIN_REMESA}
             )
-
-        if codigo == TipoOperacion.AIU and not any(
-            nota.startswith(TEXTO_NOTA_AIU) for nota, _ in lineas
-        ):
-            raise serializers.ValidationError({"detalles": MENSAJE_AIU_SIN_NOTA})
 
     def _validar_retenciones(self, attrs, tipo):
         """Las retenciones solo van en los tipos que las separan del total.
