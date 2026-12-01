@@ -221,19 +221,17 @@ def empaquetar_notificacion(documento, *, pdf=None, adjuntos=(), correo=None):
 # Envío por correo
 # ---------------------------------------------------------------------------
 def asunto_notificacion(documento):
-    """Asunto del correo con el formato que exige la DIAN.
+    """Asunto del correo, con el formato de campos que pide la DIAN.
 
     Cinco campos separados por ``;`` y sin espacios alrededor::
 
-        NIT emisor;Razón social emisor;Número;Código del tipo;Razón social del PT
+        NIT emisor;Razón social emisor;Número;Código del tipo;Razón social adquiriente
 
     No es decorativo: el receptor (o su software de recepción) lo parsea para
     clasificar el documento sin abrir el adjunto, así que el orden y el
     separador importan más que la legibilidad.
 
-    El quinto campo es el proveedor tecnológico. En modalidad software propio
-    —la de este proyecto— el proveedor es el propio emisor, igual que el
-    ``ProviderID`` del XML, así que su razón social se repite.
+    El quinto campo es la razón social del adquiriente.
     """
     emisor = documento.emisor
     return ";".join([
@@ -241,7 +239,7 @@ def asunto_notificacion(documento):
         emisor.razon_social,
         documento.numero,
         documento.documento_tipo.codigo_dian,
-        emisor.razon_social,
+        documento.adquiriente.razon_social,
     ])
 
 
