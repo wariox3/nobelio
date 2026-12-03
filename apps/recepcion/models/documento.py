@@ -149,6 +149,18 @@ class Documento(ModeloUUID, ModeloConFechas):
         help_text="True si el emisor lo descartó: queda intacto, sin más eventos RADIAN.",
     )
 
+    # El integrador (el ERP) ya lo registró como compra en su sistema
+    # (`apps.recepcion.compra`). nobelio solo lo guarda y deja filtrar por él.
+    registro_compra = models.BooleanField(
+        "registrado como compra", default=False,
+        help_text="True cuando el software del integrador ya registró el documento como compra.",
+    )
+    referencia_externa = models.CharField(
+        "referencia externa", max_length=100, blank=True,
+        help_text="Código del documento en el software del integrador. Lo asigna "
+        "el registro de la compra; opcional y sin formato fijo.",
+    )
+
     # Relaciones
     documento_tipo = models.ForeignKey(
         "documentos.DocumentoTipo", on_delete=models.PROTECT,

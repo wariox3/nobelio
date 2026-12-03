@@ -23,7 +23,7 @@ from apps.nucleo.api import (
 from apps.nucleo.esquema import ErrorSerializer
 from apps.nucleo.registro import campos
 from apps.recepcion import (
-    adjuntos, descarte, eventos, procesamiento, serializers, verificacion,
+    adjuntos, compra, descarte, eventos, procesamiento, serializers, verificacion,
 )
 from apps.recepcion.models import Adjunto, Documento
 from apps.recepcion.views.adjunto import descarga
@@ -47,7 +47,8 @@ class DocumentoRecibidoViewSet(
     ``?documento_tipo=factura_venta|nota_credito|nota_debito``,
     ``?proveedor=<NIT sin DV>``, ``?verificacion_estado=valido|invalido|...``,
     ``?radian_estado=sin_eventos|acuse|recibo|aceptada|reclamada``,
-    ``?estado_recepcion=true|false``, ``?estado_descartado=true|false`` y
+    ``?estado_recepcion=true|false``, ``?estado_descartado=true|false``,
+    ``?registro_compra=true|false``, ``?referencia_externa=<código>`` y
     ``?desde=AAAA-MM-DD`` /
     ``?hasta=AAAA-MM-DD`` sobre la fecha de emisión, ambos inclusive. ``?ordering=`` ordena por
     ``fecha_emision``, ``numero``, ``total_a_pagar`` o ``creado_en``.
@@ -72,6 +73,9 @@ class DocumentoRecibidoViewSet(
     ``POST {id}/evento/`` pide un evento RADIAN sobre la factura (030, 031,
     032 o 033); ``radian_estado`` resume el último que la DIAN registró, y el
     detalle está en ``/api/recepcion/evento/?documento=<uuid>``.
+
+    ``POST {id}/registrar-compra/`` lo marca como registrado en el software
+    del integrador, con el código que le dio allá (``referencia_externa``).
 
     Los archivos se bajan con ``xml/`` (el XML tal como llegó), ``xml-factura/``
     (el documento, sin el AttachedDocument) y ``pdf/``. Son ``Adjunto`` del
@@ -117,6 +121,8 @@ class DocumentoRecibidoViewSet(
     def get_serializer_class(self):
         if self.action == "evento":
             return serializers.SolicitudEventoSerializer
+        if self.action == "registrar_compra":
+            return serializers.RegistroCompraSerializer
         return super().get_serializer_class()
 
     def get_queryset(self):
@@ -150,6 +156,10 @@ class DocumentoRecibidoViewSet(
             qs = qs.filter(estado_recepcion=terminada == "true")
         if (descartado := params.get("estado_descartado", "").lower()) in ("true", "false"):
             qs = qs.filter(estado_descartado=descartado == "true")
+        if (registrado := params.get("registro_compra", "").lower()) in ("true", "false"):
+            qs = qs.filter(registro_compra=registrado == "true")
+        if referencia := params.get("referencia_externa"):
+            qs = qs.filter(referencia_externa=referencia)
         return qs
 
     @extend_schema(
@@ -285,6 +295,38 @@ class DocumentoRecibidoViewSet(
         except descarte.DocumentoNoAceptable as error:
             raise ErrorSolicitud(str(error))
         return Response(self.get_serializer(self.get_object()).data)
+
+    @extend_schema(
+        request=serializers.RegistroCompraSerializer,
+        responses={200: serializers.DocumentoRecibidoSerializer, 400: ErrorSerializer},
+    )
+    @action(detail=True, methods=["post"], url_path="registrar-compra")
+    def registrar_compra(self, request, pk=None):
+        """Marca el documento como registrado en compras por el integrador.
+
+        ``{"referencia_externa": "<código del documento en el ERP>"}``.
+        Deja ``registro_compra`` en ``true`` y guarda la referencia. Repetirlo
+        con la misma referencia responde 200 sin cambiar nada. No envía nada
+        a la DIAN. Devuelve el documento.
+
+        400 si falta la referencia, si el documento está descartado o si ya
+        se registró con otra referencia.
+        """
+        documento = self.get_object()
+        entrada = self.get_serializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        try:
+            compra.registrar_compra(
+                documento, entrada.validated_data["referencia_externa"],
+                usuario=usuario_del_request(request),
+            )
+        except compra.CompraNoRegistrable as error:
+            raise ErrorSolicitud(str(error))
+        return Response(
+            serializers.DocumentoRecibidoSerializer(
+                self.get_object(), context=self.get_serializer_context(),
+            ).data,
+        )
 
     @extend_schema(
         request=serializers.SolicitudEventoSerializer,

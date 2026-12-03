@@ -19,7 +19,8 @@ class DocumentoRecibidoResumenSerializer(serializers.ModelSerializer):
             "fecha_emision", "proveedor_numero_identificacion",
             "proveedor_razon_social", "forma_pago", "forma_pago_nombre",
             "total_a_pagar", "validacion_codigo", "verificacion_estado", "radian_estado",
-            "estado_recepcion", "estado_descartado",
+            "estado_recepcion", "estado_descartado", "registro_compra",
+            "referencia_externa",
         ]
         read_only_fields = fields
 
@@ -50,6 +51,16 @@ class DocumentoRecibidoSerializer(serializers.ModelSerializer):
             "validacion_codigo", "fecha_validacion", "ambiente",
             "verificacion_estado", "verificacion_codigo", "verificacion_descripcion",
             "verificado_en", "radian_estado", "estado_recepcion",
-            "estado_descartado", "tiene_xml_factura", "tiene_pdf", "creado_en",
+            "estado_descartado", "registro_compra", "referencia_externa",
+            "tiene_xml_factura", "tiene_pdf", "creado_en",
         ]
         read_only_fields = fields
+
+
+class RegistroCompraSerializer(serializers.Serializer):
+    """Entrada de ``POST {id}/registrar-compra/``."""
+
+    referencia_externa = serializers.CharField(
+        max_length=100, trim_whitespace=True,
+        help_text="Código del documento en el software del integrador.",
+    )

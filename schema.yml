@@ -5861,6 +5861,64 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/emisores/software/resolucion-consulta/:
+    get:
+      operationId: emisores_software_resolucion_consulta_retrieve
+      description: |-
+        Consulta en la DIAN las resoluciones del emisor, sin guardar nada.
+
+        ``GET /api/emisores/software/resolucion-consulta/?emisor=<id>``
+
+        Va directo a la DIAN (``GetNumberingRange``): no lee ni crea
+        resoluciones en nobelio. Para guardarlas está
+        ``POST /api/emisores/resolucion/importar-dian/``.
+
+        La DIAN responde por software, así que se consulta con cada software
+        del emisor que se numera con resolución —facturación y documento
+        equivalente; el de nómina no— y la respuesta va separada por software:
+        así se ve a cuál está asociada cada resolución. Una asociada a los dos
+        sale en los dos. Sin ninguno responde 400 (``sin_software``).
+
+        Un software sin resoluciones no es un error: va con la lista vacía y el
+        motivo de la DIAN en ``descripcion``. Si la DIAN no responde o rechaza
+        la consulta de alguno, responde 502.
+
+        ``ambiente`` es aquel en el que se consultó: producción si el emisor ya
+        está habilitado para esa operación y habilitación si no (en ``dev`` y
+        ``test``, siempre habilitación).
+
+        La clave técnica no se expone: ``tiene_clave_tecnica`` solo dice si la
+        DIAN la devolvió.
+      parameters:
+      - in: query
+        name: emisor
+        schema:
+          type: integer
+        description: Id del emisor cuyas resoluciones se consultan.
+        required: true
+      tags:
+      - emisores
+      security:
+      - LlaveApi: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResolucionesConsultadas'
+          description: ''
+        '429':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/emisores/webhook/:
     get:
       operationId: emisores_webhook_list
@@ -7784,7 +7842,8 @@ paths:
         ``?documento_tipo=factura_venta|nota_credito|nota_debito``,
         ``?proveedor=<NIT sin DV>``, ``?verificacion_estado=valido|invalido|...``,
         ``?radian_estado=sin_eventos|acuse|recibo|aceptada|reclamada``,
-        ``?estado_recepcion=true|false``, ``?estado_descartado=true|false`` y
+        ``?estado_recepcion=true|false``, ``?estado_descartado=true|false``,
+        ``?registro_compra=true|false``, ``?referencia_externa=<código>`` y
         ``?desde=AAAA-MM-DD`` /
         ``?hasta=AAAA-MM-DD`` sobre la fecha de emisión, ambos inclusive. ``?ordering=`` ordena por
         ``fecha_emision``, ``numero``, ``total_a_pagar`` o ``creado_en``.
@@ -7809,6 +7868,9 @@ paths:
         ``POST {id}/evento/`` pide un evento RADIAN sobre la factura (030, 031,
         032 o 033); ``radian_estado`` resume el último que la DIAN registró, y el
         detalle está en ``/api/recepcion/evento/?documento=<uuid>``.
+
+        ``POST {id}/registrar-compra/`` lo marca como registrado en el software
+        del integrador, con el código que le dio allá (``referencia_externa``).
 
         Los archivos se bajan con ``xml/`` (el XML tal como llegó), ``xml-factura/``
         (el documento, sin el AttachedDocument) y ``pdf/``. Son ``Adjunto`` del
@@ -7874,7 +7936,8 @@ paths:
         ``?documento_tipo=factura_venta|nota_credito|nota_debito``,
         ``?proveedor=<NIT sin DV>``, ``?verificacion_estado=valido|invalido|...``,
         ``?radian_estado=sin_eventos|acuse|recibo|aceptada|reclamada``,
-        ``?estado_recepcion=true|false``, ``?estado_descartado=true|false`` y
+        ``?estado_recepcion=true|false``, ``?estado_descartado=true|false``,
+        ``?registro_compra=true|false``, ``?referencia_externa=<código>`` y
         ``?desde=AAAA-MM-DD`` /
         ``?hasta=AAAA-MM-DD`` sobre la fecha de emisión, ambos inclusive. ``?ordering=`` ordena por
         ``fecha_emision``, ``numero``, ``total_a_pagar`` o ``creado_en``.
@@ -7899,6 +7962,9 @@ paths:
         ``POST {id}/evento/`` pide un evento RADIAN sobre la factura (030, 031,
         032 o 033); ``radian_estado`` resume el último que la DIAN registró, y el
         detalle está en ``/api/recepcion/evento/?documento=<uuid>``.
+
+        ``POST {id}/registrar-compra/`` lo marca como registrado en el software
+        del integrador, con el código que le dio allá (``referencia_externa``).
 
         Los archivos se bajan con ``xml/`` (el XML tal como llegó), ``xml-factura/``
         (el documento, sin el AttachedDocument) y ``pdf/``. Son ``Adjunto`` del
@@ -8263,6 +8329,74 @@ paths:
               schema:
                 type: string
                 format: binary
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '429':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/recepcion/documento/{id}/registrar-compra/:
+    post:
+      operationId: recepcion_documento_registrar_compra_create
+      description: |-
+        Marca el documento como registrado en compras por el integrador.
+
+        ``{"referencia_externa": "<código del documento en el ERP>"}``.
+        Deja ``registro_compra`` en ``true`` y guarda la referencia. Repetirlo
+        con la misma referencia responde 200 sin cambiar nada. No envía nada
+        a la DIAN. Devuelve el documento.
+
+        400 si falta la referencia, si el documento está descartado o si ya
+        se registró con otra referencia.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Un Cadena UUID que identifique este documento recibido.
+        required: true
+      tags:
+      - recepcion
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistroCompraRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RegistroCompraRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RegistroCompraRequest'
+        required: true
+      security:
+      - LlaveApi: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentoRecibido'
           description: ''
         '400':
           content:
@@ -11499,6 +11633,17 @@ components:
           title: Descartado
           description: 'True si el emisor lo descartó: queda intacto, sin más eventos
             RADIAN.'
+        registro_compra:
+          type: boolean
+          readOnly: true
+          title: Registrado como compra
+          description: True cuando el software del integrador ya registró el documento
+            como compra.
+        referencia_externa:
+          type: string
+          readOnly: true
+          description: Código del documento en el software del integrador. Lo asigna
+            el registro de la compra; opcional y sin formato fijo.
         tiene_xml_factura:
           type: boolean
           readOnly: true
@@ -11533,6 +11678,8 @@ components:
       - proveedor_tipo_organizacion
       - radian_estado
       - receptor_numero_identificacion
+      - referencia_externa
+      - registro_compra
       - tiene_pdf
       - tiene_xml_factura
       - tipo_codigo_dian
@@ -11650,6 +11797,17 @@ components:
           title: Descartado
           description: 'True si el emisor lo descartó: queda intacto, sin más eventos
             RADIAN.'
+        registro_compra:
+          type: boolean
+          readOnly: true
+          title: Registrado como compra
+          description: True cuando el software del integrador ya registró el documento
+            como compra.
+        referencia_externa:
+          type: string
+          readOnly: true
+          description: Código del documento en el software del integrador. Lo asigna
+            el registro de la compra; opcional y sin formato fijo.
       required:
       - cufe_cude
       - documento_tipo
@@ -11664,6 +11822,8 @@ components:
       - proveedor_numero_identificacion
       - proveedor_razon_social
       - radian_estado
+      - referencia_externa
+      - registro_compra
       - total_a_pagar
       - validacion_codigo
       - verificacion_estado
@@ -15713,6 +15873,17 @@ components:
       - motivo
       - numero
       - receptor_numero_identificacion
+    RegistroCompraRequest:
+      type: object
+      description: Entrada de ``POST {id}/registrar-compra/``.
+      properties:
+        referencia_externa:
+          type: string
+          minLength: 1
+          description: Código del documento en el software del integrador.
+          maxLength: 100
+      required:
+      - referencia_externa
     Resolucion:
       type: object
       properties:
@@ -15821,6 +15992,41 @@ components:
           format: date
       required:
       - numero_resolucion
+    ResolucionConsultada:
+      type: object
+      description: Una resolución tal como la devuelve la DIAN, sin su clave técnica.
+      properties:
+        prefijo:
+          type: string
+        numero_resolucion:
+          type: string
+        fecha_resolucion:
+          type: string
+          format: date
+          nullable: true
+        rango_desde:
+          type: integer
+        rango_hasta:
+          type: integer
+        vigente_desde:
+          type: string
+          format: date
+          nullable: true
+        vigente_hasta:
+          type: string
+          format: date
+          nullable: true
+        tiene_clave_tecnica:
+          type: boolean
+      required:
+      - fecha_resolucion
+      - numero_resolucion
+      - prefijo
+      - rango_desde
+      - rango_hasta
+      - tiene_clave_tecnica
+      - vigente_desde
+      - vigente_hasta
     ResolucionModuloEnum:
       enum:
       - facturacion
@@ -15954,6 +16160,19 @@ components:
       - validado
       - vigente_desde
       - vigente_hasta
+    ResolucionesConsultadas:
+      type: object
+      description: Lo que devuelve ``software/resolucion-consulta``.
+      properties:
+        emisor:
+          type: integer
+        softwares:
+          type: array
+          items:
+            $ref: '#/components/schemas/SoftwareConsultado'
+      required:
+      - emisor
+      - softwares
     RespuestaValidadoRespuesta:
       type: object
       properties:
@@ -16038,6 +16257,34 @@ components:
         * `xml_documento` - XML del documento
         * `pdf` - PDF del documento
         * `otro` - Otro adjunto
+    SoftwareConsultado:
+      type: object
+      description: Lo que la DIAN respondió para un software del emisor.
+      properties:
+        id:
+          type: integer
+        tipo:
+          type: string
+        identificador:
+          type: string
+        ambiente:
+          type: integer
+        codigo:
+          type: string
+        descripcion:
+          type: string
+        resoluciones:
+          type: array
+          items:
+            $ref: '#/components/schemas/ResolucionConsultada'
+      required:
+      - ambiente
+      - codigo
+      - descripcion
+      - id
+      - identificador
+      - resoluciones
+      - tipo
     SoftwareDian:
       type: object
       properties:

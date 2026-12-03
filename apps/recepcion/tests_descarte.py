@@ -135,8 +135,8 @@ class DescarteTests(BaseEventos, APITestCase):
         self.assertEqual(resp.status_code, 400)
         self.assertEqual(resp.data["detail"], "El documento no está descartado.")
 
-    def test_restaurar_una_factura_de_contado_valida_la_deja_terminada(self):
-        """Lo que diría la recepción sin el descarte: de contado y válida, terminada."""
+    def test_restaurar_una_factura_de_contado_valida_la_deja_abierta(self):
+        """De contado y válida no termina sola: se cierra con `aceptar-contado`."""
         contado = FormaPago.objects.create(id=1, codigo="1", nombre="Contado")
         pendiente = self.documento("2", verificado=False)
         Documento.objects.filter(pk=pendiente.pk).update(forma_pago=contado)
@@ -149,7 +149,7 @@ class DescarteTests(BaseEventos, APITestCase):
 
         self.assertEqual(resp.status_code, 200, resp.data)
         self.assertFalse(resp.data["estado_descartado"])
-        self.assertTrue(resp.data["estado_recepcion"])
+        self.assertFalse(resp.data["estado_recepcion"])
 
     def test_restaurar_una_de_contado_sin_verificar_la_deja_abierta(self):
         contado = FormaPago.objects.create(id=1, codigo="1", nombre="Contado")

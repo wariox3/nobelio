@@ -499,7 +499,7 @@ class ConsultarEventosComandoTests(BaseEventos, TestCase):
 
         from django.core.management import call_command
 
-        from apps.recepcion.management.commands import consultar_eventos
+        from apps.dian import servicios
 
         salida = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, salida)
@@ -509,7 +509,9 @@ class ConsultarEventosComandoTests(BaseEventos, TestCase):
             eventos=[soap.EventoRegistrado("030", "Acuse de recibo")],
         )
         texto = io.StringIO()
-        with mock.patch.object(consultar_eventos, "construir_cliente_emisor", return_value=cliente):
+        # El comando consulta por `servicios.consultar_eventos_radian`, que arma
+        # el cliente con `servicios.construir_cliente`.
+        with mock.patch.object(servicios, "construir_cliente", return_value=cliente):
             call_command(
                 "consultar_eventos", "--id", str(self.factura.pk), "--salida", salida,
                 stdout=texto,
@@ -644,10 +646,11 @@ class EstadoRecepcionTests(BaseEventos, TestCase):
     def test_empieza_sin_terminar(self):
         self.assertFalse(self.factura.estado_recepcion)
 
-    def test_la_de_contado_termina_al_verificarse_y_no_saca_acuse(self):
+    def test_la_de_contado_no_termina_al_verificarse_ni_saca_acuse(self):
+        """Queda abierta para que el emisor la cierre con `aceptar-contado` (2026-11-17)."""
         documento = verificacion.verificar(self.factura_con("2", self.contado), cliente=ClienteFalso())
         documento.refresh_from_db()
-        self.assertTrue(documento.estado_recepcion)
+        self.assertFalse(documento.estado_recepcion)
         self.assertFalse(Evento.objects.exists())
 
     def test_la_de_contado_que_la_dian_no_reconoce_no_termina(self):
@@ -667,8 +670,10 @@ class EstadoRecepcionTests(BaseEventos, TestCase):
         documento = Documento.objects.select_related("emisor", "documento_tipo").get(pk=documento.pk)
         verificacion.verificar(documento, cliente=ClienteFalso())
         documento.refresh_from_db()
-        self.assertTrue(documento.estado_recepcion)
         self.assertEqual(documento.forma_pago.codigo, "1")
+        # Leída como de contado: no saca acuse y sigue abierta.
+        self.assertFalse(Evento.objects.exists())
+        self.assertFalse(documento.estado_recepcion)
 
     def test_la_de_credito_no_termina_al_verificarse(self):
         documento = verificacion.verificar(self.factura_con("2", self.credito), cliente=ClienteFalso())
