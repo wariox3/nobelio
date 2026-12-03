@@ -75,7 +75,8 @@ class DocumentoRecibidoViewSet(
     detalle está en ``/api/recepcion/evento/?documento=<uuid>``.
 
     ``POST {id}/registrar-compra/`` lo marca como registrado en el software
-    del integrador, con el código que le dio allá (``referencia_externa``).
+    del integrador, con el código que le dio allá (``referencia_externa``);
+    ``POST {id}/desvincular-compra/`` quita esa marca y la referencia.
 
     Los archivos se bajan con ``xml/`` (el XML tal como llegó), ``xml-factura/``
     (el documento, sin el AttachedDocument) y ``pdf/``. Son ``Adjunto`` del
@@ -327,6 +328,19 @@ class DocumentoRecibidoViewSet(
                 self.get_object(), context=self.get_serializer_context(),
             ).data,
         )
+
+    @extend_schema(request=None, responses={200: serializers.DocumentoRecibidoSerializer})
+    @action(detail=True, methods=["post"], url_path="desvincular-compra")
+    def desvincular_compra(self, request, pk=None):
+        """Quita el registro de compra: el documento vuelve a quedar pendiente.
+
+        Deja ``registro_compra`` en ``false`` y borra ``referencia_externa``,
+        para cuando el integrador anuló la compra en su sistema. Si no estaba
+        registrado responde 200 sin cambiar nada. No envía nada a la DIAN.
+        Devuelve el documento.
+        """
+        compra.desvincular_compra(self.get_object(), usuario=usuario_del_request(request))
+        return Response(self.get_serializer(self.get_object()).data)
 
     @extend_schema(
         request=serializers.SolicitudEventoSerializer,

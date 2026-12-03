@@ -257,6 +257,11 @@ ver con la autenticación de la API (`docs/autenticacion.md`).
   con la misma referencia es idempotente (200); 400 si falta la referencia, si
   el documento está descartado o si ya se registró con otra. No toca la DIAN.
   Filtros `?registro_compra=true|false` y `?referencia_externa=<código>`.
+- **Desvincular compra** (2026-12-03): `POST /api/recepcion/documento/{id}/desvincular-compra/`
+  sin cuerpo (`compra.desvincular_compra`). Deshace el registro: `registro_compra`
+  vuelve a `False` y `referencia_externa` queda vacía, para cuando el integrador
+  anuló la compra en su sistema. Idempotente: si no estaba registrado responde
+  200 sin cambios. Se permite aunque el documento esté descartado. No toca la DIAN.
 - **Comando `reprocesar_correos`** (`apps/recepcion/management/commands/`):
   `--id <n>` o `--todos`. Corre en el mismo proceso, no en Celery, y muestra
   cómo quedó cada correo.
