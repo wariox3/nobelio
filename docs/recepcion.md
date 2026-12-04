@@ -455,15 +455,24 @@ empezar el siguiente.
     su firma); un evento no se repite si está pendiente, registrado o en
     error (uno rechazado sí se puede volver a pedir, con otro número). Crea
     el evento `pendiente` y encola `enviar_evento` (cola `recepcion`).
-  - Numeración: consecutivo por emisor y tipo, con prefijo `ACR` (030),
-    `REC` (031), `RBS` (032) y `ACE` (033). Sale de un contador propio
+  - Numeración: consecutivo por emisor y tipo, con prefijo `REDEDOCACR` (030),
+    `REDEDOCREC` (031), `REDEDOCRBS` (032) y `REDEDOCACE` (033). Hasta el
+    2026-12-04 eran `ACR`, `REC`, `RBS` y `ACE`, sin `REDEDOC`: en producción
+    el emisor 14 ya había numerado `RBS1`… en 2022 con otro software y la
+    DIAN rechazó los 032 con la regla 90 («Documento procesado
+    anteriormente»), devolviendo su ApplicationResponse de 2022. El `cbc:ID`
+    no se repite en toda la historia del emisor; `REDEDOC` lo aparta de lo que
+    haya numerado antes. Sin guion bajo: el anexo no dice si lo admite. El
+    contador sigue donde iba (el siguiente 032 del emisor 14 es `REDEDOCRBS5`). Sale de un contador propio
     (`ConsecutivoEvento`, `rec_consecutivo_evento`, migración
     `recepcion/0009`, que lo inicializa con el máximo de los eventos que ya
     había), no del máximo de `rec_evento`: así un rechazado eliminado no
     devuelve su número. Bajo candado del emisor, para que dos peticiones no
     saquen el mismo.
   - `enviar` genera el XML (fecha, hora y CUDE del momento), lo firma, lo
-    manda y guarda la respuesta: `registrado` o `rechazado`, y en B2 el XML
+    manda y guarda la respuesta: `registrado` o `rechazado` (o `error` si la
+    DIAN responde StatusCode 500: falló ella y puede o no haberlo
+    registrado; antes se guardaba como `rechazado`, le pasó a `RBS1`), y en B2 el XML
     firmado y el ApplicationResponse de la DIAN. Al registrarse, actualiza
     `Documento.radian_estado` (`sin_eventos`, `acuse`, `recibo`, `aceptada`,
     `reclamada`).
@@ -538,7 +547,7 @@ empezar el siguiente.
 | Eliminar un documento | Solo sin eventos RADIAN, en ningún estado: uno registrado está en RADIAN y uno rechazado guarda la respuesta de la DIAN. El correo se queda (2026-10-09) |
 | CUFE repetido | Se ignora: CUFE único en `rec_documento` y, si ya existe, no se crea nada ni se marca (decidido 2026-10-03) |
 | Carpeta en R2 | Fecha en UTC (`AAAA-MM-DD/<uuid>.eml`): un correo después de las 19:00 de Colombia cae en la del día siguiente. Solo organiza; la fecha que cuenta es `recibido_en` |
-| Numeración de eventos RADIAN | Consecutivo en nobelio por emisor y tipo de evento, con prefijo por código: `ACR`, `REC`, `RBS`, `ACE` (decidido 2026-10-06) |
+| Numeración de eventos RADIAN | Consecutivo en nobelio por emisor y tipo de evento, con prefijo por código: `ACR`, `REC`, `RBS`, `ACE` (decidido 2026-10-06); desde el 2026-12-04 con `REDEDOC` delante (`REDEDOCACR`…) por choque con numeración anterior del emisor |
 | Notificación del evento al proveedor | No se hace: R5 descartado. El evento vale con el registro en RADIAN (2026-10-09) |
 | Reenvío de eventos | Sin reintentos automáticos: un evento sin respuesta queda en `error` y se reenvía a mano con el mismo XML (2026-10-09) |
 | Eventos sobre facturas no verificadas | No: la DIAN tiene que tener la factura como válida (`verificacion_estado`) antes de cualquier evento (2026-10-09) |

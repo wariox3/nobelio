@@ -20,9 +20,9 @@ Las reglas son las de ``docs/recepcion.md`` («Eventos RADIAN»):
 - Un evento no se repite: cuenta el que está pendiente, registrado o en
   error. Uno rechazado no, y se puede pedir otro.
 
-Un envío que falla (certificado, red, la DIAN no respondió) queda en
-``error`` y no se reintenta solo: puede que la DIAN sí lo haya registrado. Se
-reenvía con ``POST /api/recepcion/evento/{id}/enviar/``, con el mismo XML y el
+Un envío que falla (certificado, red, la DIAN no respondió o respondió 500)
+queda en ``error`` y no se reintenta solo: puede que la DIAN sí lo haya
+registrado. Se reenvía con ``POST /api/recepcion/evento/{id}/enviar/``, con el mismo XML y el
 mismo CUDE. ⚠ Si la DIAN ya lo tenía, lo rechazará como repetido; conciliarlo
 con ``GetStatusEvent`` queda para cuando se conozca su respuesta real (R3).
 """
@@ -60,9 +60,23 @@ logger = logging.getLogger(__name__)
 ACUSE, RECLAMO, RECIBO, ACEPTACION = (
     ubl_evento.ACUSE, ubl_evento.RECLAMO, ubl_evento.RECIBO, ubl_evento.ACEPTACION,
 )
-# El prefijo del número, por código. Los de los ejemplos oficiales, salvo el
-# 032, cuyo ejemplo no trae ninguno.
-PREFIJOS = {ACUSE: "ACR", RECLAMO: "REC", RECIBO: "RBS", ACEPTACION: "ACE"}
+# El prefijo del número, por código: ``REDEDOC`` + el de los ejemplos
+# oficiales (el 032 no trae ninguno). La DIAN no deja repetir el ``cbc:ID`` de
+# un evento del emisor en toda su historia, y un emisor que ya numeró
+# ``ACR1``, ``RBS1``... con otro software choca con ellos: regla 90, con el
+# ApplicationResponse viejo de la DIAN (emisor 14 en producción, 2026-12-04).
+# Solo letras y números, como los ejemplos; el anexo no dice si admite ``_``.
+PREFIJO_PROPIO = "REDEDOC"
+PREFIJOS = {
+    ACUSE: f"{PREFIJO_PROPIO}ACR",
+    RECLAMO: f"{PREFIJO_PROPIO}REC",
+    RECIBO: f"{PREFIJO_PROPIO}RBS",
+    ACEPTACION: f"{PREFIJO_PROPIO}ACE",
+}
+# El StatusCode con el que la DIAN dice que falló ella, no el evento (p. ej.
+# «Ha ocurrido un error en la estructura del documento XML»). No es un rechazo:
+# puede haberlo registrado o no, así que el evento queda en error.
+CODIGO_FALLA_DIAN = "500"
 # Los eventos que, registrados, terminan el recibo (`Documento.estado_recepcion`).
 CIERRAN_RECEPCION = (ACEPTACION, RECLAMO)
 
@@ -474,8 +488,17 @@ def _persona(evento):
     )
 
 
+def _estado_por_respuesta(respuesta):
+    """``registrado``, ``rechazado`` o, si falló la DIAN (500), ``error``."""
+    if respuesta.es_valido:
+        return EstadoEvento.REGISTRADO
+    if respuesta.codigo_estado == CODIGO_FALLA_DIAN:
+        return EstadoEvento.ERROR
+    return EstadoEvento.RECHAZADO
+
+
 def _guardar_respuesta(evento, respuesta):
-    evento.estado = EstadoEvento.REGISTRADO if respuesta.es_valido else EstadoEvento.RECHAZADO
+    evento.estado = _estado_por_respuesta(respuesta)
     evento.respuesta_codigo = respuesta.codigo_estado[:LARGO_CODIGO]
     evento.respuesta_descripcion = " ".join(
         filter(None, [respuesta.descripcion_estado, *respuesta.errores])
@@ -484,6 +507,11 @@ def _guardar_respuesta(evento, respuesta):
     campos_guardados = [
         "estado", "respuesta_codigo", "respuesta_descripcion", "enviado_en", "actualizado_en",
     ]
+    if evento.estado == EstadoEvento.ERROR:
+        logger.warning("recepcion.evento_falla_dian %s", campos(
+            evento=evento.pk, codigo=respuesta.codigo_estado,
+            detalle=respuesta.descripcion_estado,
+        ))
     application_response = (
         soap.extraer_application_response(respuesta.xml_crudo) if respuesta.xml_crudo else b""
     )

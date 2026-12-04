@@ -19,7 +19,8 @@ class EstadoEvento(models.TextChoices):
     # La DIAN lo rechazó (reglas, repetido, fuera de plazo). Es definitivo:
     # para intentarlo de nuevo se crea otro evento.
     RECHAZADO = "rechazado", "Rechazado"
-    # No se pudo enviar (certificado, red, la DIAN no respondió). No se sabe si
+    # No se pudo enviar (certificado, red, la DIAN no respondió o respondió
+    # 500). No se sabe si
     # la DIAN lo tiene: se reenvía con `enviar/`, con el mismo XML.
     ERROR = "error", "Error al enviar"
 
@@ -38,8 +39,9 @@ class Evento(ModeloUUID, ModeloConFechas):
     y su número.
 
     El número es un consecutivo por emisor y tipo de evento, con un prefijo
-    por código (``ACR1``, ``REC1``...): la DIAN rechaza un ``cbc:ID`` repetido
-    para el mismo tipo de evento del mismo emisor.
+    por código (``REDEDOCACR1``, ``REDEDOCREC1``...): la DIAN rechaza un
+    ``cbc:ID`` repetido del mismo emisor, aunque lo haya numerado otro software.
+    Los anteriores al 2026-12-04 van sin ``REDEDOC`` (``ACR1``...).
     """
 
     numero = models.CharField("número", max_length=30, help_text="cbc:ID del evento.")
