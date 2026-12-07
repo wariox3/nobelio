@@ -41,10 +41,12 @@ from apps.nucleo.registro import campos
 
 logger = logging.getLogger(__name__)
 
-# Lo que espera cada aviso. Corto porque `respuesta-validado/` lo manda dentro
-# de la petición, y un receptor lento haría esperar a quien lo llamó; en el
-# worker ocupa un proceso mientras tanto.
-TIMEOUT_SEGUNDOS = 5
+# Lo que espera cada aviso. Era de 5 s, pero el ERP de semantica (emisor 59)
+# tarda más en procesar un aviso firmado y casi todos salían por timeout. Tiene
+# un costo: `respuesta-validado/` lo manda dentro de la petición, y un receptor
+# lento hace esperar hasta esto a quien lo llamó; en el worker ocupa un proceso
+# mientras tanto.
+TIMEOUT_SEGUNDOS = 20
 
 # Los que el contrato da por entregados. El 409 es "ya estaba validado": si
 # torio aplicó la validación y su 200 se perdió en la red, el reenvío recibe

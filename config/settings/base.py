@@ -393,7 +393,7 @@ REST_FRAMEWORK = {
         "apps.seguridad.limites.LimitePorCorreo",
     ],
     "DEFAULT_THROTTLE_RATES": {
-        "user": env("THROTTLE_USUARIO", default="300/hour"),
+        "user": env("THROTTLE_USUARIO", default="1000/hour"),
         "anon": env("THROTTLE_ANONIMO", default="30/hour"),
         # --- Rutas públicas (sin credencial). Cada una lleva un tope
         # sostenido por IP y otro de ráfaga; las que reciben un correo llevan
