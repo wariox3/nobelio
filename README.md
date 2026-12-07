@@ -109,7 +109,7 @@ Variables principales (`config/settings/base.py` las lee con `django-environ`):
 | `CERT_ENCRYPTION_KEY` | Clave Fernet que cifra la clave del `.p12` (**obligatoria**) | — |
 | `WEBHOOK_ENCRYPTION_KEY` | Clave Fernet que cifra el secreto de los webhooks; vacía impide guardar uno con secreto | *(vacío)* |
 | `INBOUND_TOKEN` | Bearer del Email Worker de Cloudflare en `POST /recepcion/inbound`; vacío rechaza todo con 401 | *(vacío)* |
-| `THROTTLE_USUARIO` | Tope de peticiones por credencial | `1000/hour` |
+| `THROTTLE_USUARIO` | Tope de peticiones por credencial | `5000/hour` |
 | `THROTTLE_ANONIMO` | Tope de peticiones sin credencial, donde la ruta no trae el suyo propio | `30/hour` |
 | `SENTRY_DSN` | Errores a Sentry; vacío lo desactiva | *(vacío)* |
 | `SENTRY_ENTORNO` | Entorno con el que se etiquetan los eventos | `desarrollo` |
