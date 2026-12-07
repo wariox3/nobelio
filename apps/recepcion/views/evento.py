@@ -84,13 +84,7 @@ class EventoViewSet(AlcanceEmisorMixin, mixins.DestroyModelMixin, viewsets.ReadO
                 f"Solo se reenvían los eventos en error; este está "
                 f"{evento.get_estado_display().lower()}."
             )
-        evento = Evento.objects.select_related("documento", "emisor", "evento_radian").get(
-            pk=evento.pk,
-        )
-        try:
-            eventos.enviar(evento)
-        except eventos.ErrorTransitorio as error:
-            eventos.marcar_error(evento, str(error))
+        eventos.enviar_o_marcar(evento.pk)
         return Response(self.get_serializer(self.get_object()).data)
 
     @extend_schema(responses=RESPUESTA_XML)

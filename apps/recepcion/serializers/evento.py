@@ -75,3 +75,25 @@ class SolicitudEventoSerializer(serializers.Serializer):
                 {"persona": f"Es obligatoria en el evento {datos['codigo']}."}
             )
         return datos
+
+
+class AceptacionSerializer(serializers.Serializer):
+    """La entrada de ``POST /api/recepcion/documento/{id}/aceptar/``."""
+
+    persona = PersonaQueRecibeSerializer(
+        help_text="Quien recibe: va en el 030 y en el 032.",
+    )
+
+
+class ResultadoAceptacionSerializer(serializers.Serializer):
+    """Lo que hizo ``aceptar/``."""
+
+    completa = serializers.BooleanField(
+        help_text="La factura quedó aceptada: 030, 032 y 033 registrados.",
+    )
+    detalle = serializers.CharField(
+        help_text="Si no se completó, dónde se detuvo y por qué; vacío si se completó.",
+    )
+    eventos = EventoSerializer(
+        many=True, help_text="Los eventos enviados en esta llamada, en orden.",
+    )

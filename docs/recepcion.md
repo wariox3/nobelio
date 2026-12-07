@@ -443,8 +443,9 @@ empezar el siguiente.
   - Primer 030 real (2026-10-09): rechazado por LGC62, factura de contado
     (de ahí la regla de solo facturas a crédito). Software: confirmado que
     hace falta el del emisor y que no hay habilitación aparte (ver «Técnica»).
-  - Falta: un 030 **registrado** sobre una factura a crédito, y con él
-    confirmar los ⚠ que quedan (forma de `GetStatusEvent`, el DV).
+  - En producción ya hay eventos registrados: el 030 `ACR1` del emisor 14 y,
+    tras el cambio de prefijo, sus 032 reenviados (2026-12-06, todos
+    registrados). Quedan por confirmar los ⚠ (forma de `GetStatusEvent`, el DV).
 - **R4. Eventos del adquiriente** ✅ (2026-10-09, sin probar aún contra la
   DIAN): modelo `Evento` (`rec_evento`, FK a `rec_documento`) y servicio
   `apps/recepcion/eventos.py`. Tests en `apps/recepcion/tests_eventos.py`.
@@ -454,7 +455,27 @@ empezar el siguiente.
     031 se excluyen; los dos van dentro de 3 días hábiles del 032 (fecha de
     su firma); un evento no se repite si está pendiente, registrado o en
     error (uno rechazado sí se puede volver a pedir, con otro número). Crea
-    el evento `pendiente` y encola `enviar_evento` (cola `recepcion`).
+    el evento `pendiente` y lo envía.
+  - **Envío síncrono en la API** (2026-12-06): `POST .../evento/` envía en la
+    misma petición y responde con el evento ya `registrado`, `rechazado` o en
+    `error`. La DIAN responde en la misma llamada (`SendEventUpdateStatus` es
+    síncrono), y con la cola el usuario veía `pendiente` y no podía pedir el
+    siguiente evento, que exige el anterior registrado. El envío va después de
+    confirmar la transacción, fuera del candado del emisor. Puede tardar lo que
+    tarde la DIAN, hasta 20 s (`eventos.TIMEOUT_DIAN`, menos que los 60 s del
+    cliente SOAP en la emisión, para no retener un worker de gunicorn); si se
+    pasa, el evento queda en `error` y se reenvía con `enviar/`. El acuse automático sigue por la cola (`enviar_evento`, cola
+    `recepcion`): nadie espera su respuesta. Las dos rutas y el reenvío pasan
+    por `eventos.enviar_o_marcar`.
+  - **Aceptar de una vez** (2026-12-06): `POST /api/recepcion/documento/<id>/aceptar/`
+    con `{"persona": {...}}` (`eventos.aceptar`). Envía lo que falte de
+    030 → 032 → 033, uno tras otro y síncrono, con la misma persona en el 030
+    y el 032. Se salta los ya registrados y se detiene en el primero que no
+    quede registrado. Responde 200 con `completa`, `eventos` (los enviados en
+    esta llamada) y `detalle` (dónde se detuvo). 400 si se detuvo sin enviar
+    ninguno (factura que no admite eventos, reclamo, uno previo pendiente o en
+    error, plazo vencido). Solo aceptación: el reclamo (031) va aparte, con
+    `evento/` (decidido 2026-12-06).
   - Numeración: consecutivo por emisor y tipo, con prefijo `REDEDOCACR` (030),
     `REDEDOCREC` (031), `REDEDOCRBS` (032) y `REDEDOCACE` (033). Hasta el
     2026-12-04 eran `ACR`, `REC`, `RBS` y `ACE`, sin `REDEDOC`: en producción
@@ -463,7 +484,9 @@ empezar el siguiente.
     anteriormente»), devolviendo su ApplicationResponse de 2022. El `cbc:ID`
     no se repite en toda la historia del emisor; `REDEDOC` lo aparta de lo que
     haya numerado antes. Sin guion bajo: el anexo no dice si lo admite. El
-    contador sigue donde iba (el siguiente 032 del emisor 14 es `REDEDOCRBS5`). Sale de un contador propio
+    contador sigue donde iba (el siguiente 032 del emisor 14 era `REDEDOCRBS5`).
+    Confirmado el 2026-12-06: reenviados con el prefijo nuevo, los 032 del
+    emisor 14 quedaron registrados. Sale de un contador propio
     (`ConsecutivoEvento`, `rec_consecutivo_evento`, migración
     `recepcion/0009`, que lo inicializa con el máximo de los eventos que ya
     había), no del máximo de `rec_evento`: así un rechazado eliminado no
@@ -503,7 +526,7 @@ empezar el siguiente.
     que el evento repite en el `ReceiverParty`. Los documentos de antes los
     tienen vacíos y salen como NIT y persona jurídica.
   - API: `POST /api/recepcion/documento/<id>/evento/` (`{codigo, persona
-    (030 y 032), concepto_reclamo (031)}`, 201 con el evento pendiente o 400 con el motivo);
+    (030 y 032), concepto_reclamo (031)}`, 201 con el evento ya enviado o 400 con el motivo);
     `GET /api/recepcion/evento/` (filtros `documento`, `emisor`, `estado`,
     `codigo`), `enviar/`, `xml/` y `respuesta/`; `?radian_estado=` en los
     documentos.

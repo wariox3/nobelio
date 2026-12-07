@@ -122,6 +122,8 @@ class DocumentoRecibidoViewSet(
     def get_serializer_class(self):
         if self.action == "evento":
             return serializers.SolicitudEventoSerializer
+        if self.action == "aceptar":
+            return serializers.AceptacionSerializer
         if self.action == "registrar_compra":
             return serializers.RegistroCompraSerializer
         return super().get_serializer_class()
@@ -352,8 +354,11 @@ class DocumentoRecibidoViewSet(
 
         ``{"codigo": "030"|"031"|"032"|"033"}``, con ``persona`` **obligatoria**
         en el 030 y el 032 (no se toma la del emisor) y ``concepto_reclamo``
-        en el 031. Responde 201 con el evento ``pendiente``: se envía en segundo
-        plano y su estado se consulta en ``/api/recepcion/evento/{id}/``.
+        en el 031. Lo envía en la misma petición y responde 201 con el evento
+        como quedó: ``registrado``, ``rechazado`` (el motivo en
+        ``respuesta_descripcion``) o ``error`` si la DIAN no respondió o falló
+        (se reenvía con ``/api/recepcion/evento/{id}/enviar/``). Puede tardar
+        lo que tarde la DIAN.
 
         400 si no cabe: no es una factura de venta, la DIAN no la tiene
         verificada como válida, ya tiene ese evento, falta el anterior
@@ -368,6 +373,7 @@ class DocumentoRecibidoViewSet(
             evento = eventos.solicitar(
                 documento, datos["codigo"], usuario=usuario_del_request(request),
                 persona=datos.get("persona"), concepto_reclamo=datos.get("concepto_reclamo"),
+                sincrono=True,
             )
         except eventos.EventoInvalido as error:
             raise ErrorSolicitud(str(error))
@@ -375,6 +381,41 @@ class DocumentoRecibidoViewSet(
             serializers.EventoSerializer(evento, context=self.get_serializer_context()).data,
             status=status.HTTP_201_CREATED,
         )
+
+    @extend_schema(
+        request=serializers.AceptacionSerializer,
+        responses={200: serializers.ResultadoAceptacionSerializer, 400: ErrorSerializer},
+    )
+    @action(detail=True, methods=["post"])
+    def aceptar(self, request, pk=None):
+        """Acepta la factura: envía lo que falte de 030 → 032 → 033, al tiempo.
+
+        ``{"persona": {...}}``, la que recibe, va en el 030 y en el 032. Los
+        envía uno tras otro en la misma petición y se salta los que ya están
+        registrados. Se detiene en el primero que no quede registrado.
+
+        200 con ``completa`` (los tres registrados), ``eventos`` (los enviados
+        en esta llamada) y ``detalle`` (dónde se detuvo, si no se completó).
+        Si uno sale rechazado o en error, responde 200 igual, con
+        ``completa: false``: ese evento sí se envió y va en ``eventos``.
+        400 si se detuvo sin enviar ninguno: la factura no admite eventos, ya
+        tiene reclamo, uno previo está pendiente o en error, venció el plazo...
+        el motivo lo dice. Puede tardar lo que tarde la DIAN en responder los
+        tres.
+        """
+        documento = self.get_object()
+        entrada = self.get_serializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        try:
+            resultado = eventos.aceptar(
+                documento, persona=entrada.validated_data["persona"],
+                usuario=usuario_del_request(request),
+            )
+        except eventos.EventoInvalido as error:
+            raise ErrorSolicitud(str(error))
+        return Response(serializers.ResultadoAceptacionSerializer(
+            resultado, context=self.get_serializer_context(),
+        ).data)
 
     @extend_schema(
         responses={200: RESPUESTA_EVENTOS_RADIAN, 400: ErrorSerializer, 502: ErrorSerializer},

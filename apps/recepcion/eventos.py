@@ -3,10 +3,17 @@
 Dos pasos, como la emisión de documentos:
 
 1. ``solicitar`` valida que el evento quepa (tipo de documento, orden, plazos,
-   exclusiones), le da su número y lo crea ``pendiente``. Encola el envío.
-2. ``enviar`` (en la tarea ``enviar_evento``) genera el XML, lo firma con el
-   certificado del emisor, lo manda con ``SendEventUpdateStatus`` y guarda la
-   respuesta. Si la DIAN lo registra, actualiza el resumen del documento.
+   exclusiones), le da su número y lo crea ``pendiente``.
+2. ``enviar`` genera el XML, lo firma con el certificado del emisor, lo manda
+   con ``SendEventUpdateStatus`` y guarda la respuesta. Si la DIAN lo
+   registra, actualiza el resumen del documento.
+
+La DIAN responde en la misma llamada, así que el envío manual es síncrono
+(``solicitar(..., sincrono=True)``, la API): el usuario ve el evento
+registrado o rechazado al instante y puede pedir el siguiente de la cadena
+(030 → 032 → 033), que exige el anterior registrado. El acuse automático sí
+va por la cola (tarea ``enviar_evento``): nadie espera su respuesta.
+``aceptar`` envía de una vez lo que falte de 030 → 032 → 033.
 
 Las reglas son las de ``docs/recepcion.md`` («Eventos RADIAN»):
 
@@ -27,6 +34,7 @@ mismo CUDE. ⚠ Si la DIAN ya lo tenía, lo rechazará como repetido; conciliarl
 con ``GetStatusEvent`` queda para cuando se conozca su respuesta real (R3).
 """
 import logging
+from dataclasses import dataclass, field
 from datetime import datetime
 
 import requests
@@ -116,8 +124,13 @@ class ErrorTransitorio(Exception):
 # ===========================================================================
 # Solicitar
 # ===========================================================================
-def solicitar(documento, codigo, *, usuario=None, persona=None, concepto_reclamo=None):
-    """Crea el evento ``codigo`` sobre ``documento`` y encola su envío.
+def solicitar(documento, codigo, *, usuario=None, persona=None, concepto_reclamo=None,
+              sincrono=False):
+    """Crea el evento ``codigo`` sobre ``documento`` y lo envía a la DIAN.
+
+    Con ``sincrono`` lo envía en el acto, fuera del candado del emisor, y
+    devuelve el evento ya ``registrado``, ``rechazado`` o en ``error``; sin
+    él encola el envío y lo devuelve ``pendiente``.
 
     ``persona`` es un dict con ``CAMPOS_PERSONA`` (``tipo_identificacion`` es
     un ``TipoIdentificacion``), obligatorio en el 030 y el 032: no se toma la
@@ -173,14 +186,83 @@ def solicitar(documento, codigo, *, usuario=None, persona=None, concepto_reclamo
             ambiente=documento.ambiente or Ambiente.PRODUCCION,
             **{f"persona_{campo}": valor for campo, valor in (persona or {}).items()},
         )
-        from apps.recepcion.tareas import enviar_evento
+        if not sincrono:
+            from apps.recepcion.tareas import enviar_evento
 
-        encolar(enviar_evento, str(evento.pk))
+            encolar(enviar_evento, str(evento.pk))
     logger.info("recepcion.evento_solicitado %s", campos(
         evento=evento.pk, documento=documento.pk, codigo=codigo, numero=evento.numero,
-        usuario=getattr(usuario, "pk", None),
+        usuario=getattr(usuario, "pk", None), sincrono=sincrono,
     ))
+    if sincrono:
+        # Ya confirmado y sin el candado: la DIAN puede tardar y no se
+        # frena a las demás peticiones del emisor mientras responde.
+        evento = enviar_o_marcar(evento.pk)
     return evento
+
+
+# La cadena que deja la factura aceptada, en orden.
+CADENA_ACEPTACION = (ACUSE, RECIBO, ACEPTACION)
+
+
+@dataclass
+class ResultadoAceptacion:
+    """Lo que hizo ``aceptar``: los eventos enviados en esta llamada y si la
+    factura quedó aceptada; si no, ``detalle`` dice dónde se detuvo."""
+
+    eventos: list = field(default_factory=list)
+    completa: bool = False
+    detalle: str = ""
+
+
+def aceptar(documento, *, persona, usuario=None):
+    """Envía lo que falte de 030 → 032 → 033, uno tras otro, síncrono.
+
+    La misma ``persona`` va en el 030 y el 032. Se salta los que la factura ya
+    tiene registrados y se detiene en el primero que no quede registrado
+    (rechazado o en error), o en uno previo que esté pendiente o en error: ese
+    se resuelve con ``enviar/`` y se vuelve a llamar. Si se detiene antes de
+    enviar alguno, lanza ``EventoInvalido`` (la API responde 400); si ya envió
+    alguno, lo dice en ``detalle`` del resultado.
+    """
+    resultado = ResultadoAceptacion()
+    for codigo in CADENA_ACEPTACION:
+        previo = (
+            Evento.objects.filter(
+                documento=documento, evento_radian__codigo=codigo, estado__in=VIGENTES,
+            ).first()
+        )
+        if previo is not None and previo.estado == EstadoEvento.REGISTRADO:
+            continue
+        if previo is not None:
+            motivo = (
+                f"La factura tiene {NOMBRES[codigo]} {previo.get_estado_display().lower()}: "
+                f"{previo.numero}. "
+                "Reenvíalo con enviar/ antes de seguir."
+            )
+        else:
+            try:
+                evento = solicitar(
+                    documento, codigo, usuario=usuario,
+                    persona=persona if codigo in ubl_evento.EVENTOS_CON_PERSONA else None,
+                    sincrono=True,
+                )
+            except EventoInvalido as error:
+                motivo = str(error)
+            else:
+                resultado.eventos.append(evento)
+                if evento.estado == EstadoEvento.REGISTRADO:
+                    continue
+                motivo = (
+                    f"{NOMBRES[codigo].capitalize()} ({evento.numero}) quedó "
+                    f"{evento.get_estado_display().lower()}: {evento.respuesta_descripcion}"
+                )
+        if not resultado.eventos:
+            raise EventoInvalido(motivo)
+        resultado.detalle = motivo
+        return resultado
+    resultado.completa = True
+    return resultado
 
 
 def acuse_automatico(documento):
@@ -352,6 +434,12 @@ def _persona_del_emisor(emisor):
 # ===========================================================================
 # Enviar
 # ===========================================================================
+# Segundos que se espera a la DIAN, menos que los 60 del cliente: el envío
+# manual ocupa un worker de gunicorn mientras tanto. Si se pasa, el evento
+# queda en ``error`` y se reenvía con ``enviar/``.
+TIMEOUT_DIAN = 20
+
+
 def enviar(evento, *, cliente=None, firmador=None):
     """Genera, firma y envía ``evento``, y guarda lo que respondió la DIAN.
 
@@ -375,7 +463,9 @@ def enviar(evento, *, cliente=None, firmador=None):
         if not evento.xml_archivo:
             _generar(evento, firmador or construir_firmador_emisor(emisor))
         xml_firmado = _leer(evento.xml_archivo)
-        cliente = cliente or construir_cliente_emisor(emisor, evento.ambiente)
+        cliente = cliente or construir_cliente_emisor(
+            emisor, evento.ambiente, timeout=TIMEOUT_DIAN,
+        )
     except (BotoCoreError, ClientError) as error:
         raise ErrorTransitorio(f"No se pudo leer el certificado o el XML en B2: {error}.")
     except ErrorEmision as error:
@@ -390,6 +480,25 @@ def enviar(evento, *, cliente=None, firmador=None):
     except (requests.RequestException, etree.XMLSyntaxError) as error:
         raise ErrorTransitorio(f"La DIAN no respondió: {error}.")
     return _guardar_respuesta(evento, respuesta)
+
+
+def enviar_o_marcar(evento_id):
+    """Envía el evento y, si no se pudo, lo deja en ``error`` con el motivo.
+
+    Sin reintentos: si la DIAN no respondió, puede que sí lo haya registrado.
+    Se reenvía a mano con ``POST /api/recepcion/evento/{id}/enviar/``.
+    Devuelve el evento como quedó, o ``None`` si ya no existe.
+    """
+    evento = (
+        Evento.objects.select_related("documento", "emisor", "evento_radian")
+        .filter(pk=evento_id).first()
+    )
+    if evento is None:
+        return None
+    try:
+        return enviar(evento)
+    except ErrorTransitorio as error:
+        return marcar_error(evento, str(error))
 
 
 class EventoNoEliminable(Exception):

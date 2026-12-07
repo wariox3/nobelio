@@ -51,7 +51,8 @@ def verificar_documento(self, documento_id):
 
 @shared_task
 def enviar_evento(evento_id):
-    """Envía a la DIAN un evento RADIAN recién solicitado.
+    """Envía a la DIAN un evento RADIAN pedido en segundo plano (el acuse
+    automático; los de la API se envían en la petición).
 
     Sin reintentos automáticos, a diferencia de las otras dos: si la DIAN no
     respondió, puede que sí lo haya registrado, y reenviarlo a ciegas lo
@@ -59,15 +60,5 @@ def enviar_evento(evento_id):
     con ``POST /api/recepcion/evento/{id}/enviar/``.
     """
     from apps.recepcion import eventos
-    from apps.recepcion.models import Evento
 
-    evento = (
-        Evento.objects.select_related("documento", "emisor", "evento_radian")
-        .filter(pk=evento_id).first()
-    )
-    if evento is None:
-        return
-    try:
-        eventos.enviar(evento)
-    except eventos.ErrorTransitorio as error:
-        eventos.marcar_error(evento, str(error))
+    eventos.enviar_o_marcar(evento_id)

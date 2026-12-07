@@ -7,9 +7,15 @@ from .documento import (
     DocumentoRecibidoSerializer,
     RegistroCompraSerializer,
 )
-from .evento import EventoSerializer, SolicitudEventoSerializer
+from .evento import (
+    AceptacionSerializer,
+    EventoSerializer,
+    ResultadoAceptacionSerializer,
+    SolicitudEventoSerializer,
+)
 
 __all__ = [
+    "AceptacionSerializer",
     "AdjuntoSerializer",
     "CargaDocumentoSerializer",
     "CorreoSerializer",
@@ -17,6 +23,7 @@ __all__ = [
     "DocumentoRecibidoSerializer",
     "EventoSerializer",
     "RegistroCompraSerializer",
+    "ResultadoAceptacionSerializer",
     "ResultadoCargaSerializer",
     "SolicitudEventoSerializer",
 ]

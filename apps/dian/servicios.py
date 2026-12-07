@@ -627,14 +627,20 @@ def generar_attached_document(documento, *, firmador=None, ambiente=None,
     return firmador.firmar(xml)
 
 
-def construir_cliente_emisor(emisor, ambiente, *, llave=None, certificado=None):
-    """Crea el ClienteDian con la URL del ambiente y el certificado del emisor."""
+def construir_cliente_emisor(emisor, ambiente, *, llave=None, certificado=None, timeout=None):
+    """Crea el ClienteDian con la URL del ambiente y el certificado del emisor.
+
+    ``timeout`` (segundos) reemplaza el del cliente (60 s), por ejemplo para
+    los eventos RADIAN, que se envían dentro de la petición.
+    """
     if llave is None or certificado is None:
         cert_modelo = _certificado_para_firmar(emisor)
         with cert_modelo.archivo.open("rb") as fh:
             llave, certificado, _ = firma.cargar_pkcs12(fh.read(), cert_modelo.clave)
     url = settings.DIAN_WSDL[ambiente].replace("?wsdl", "")
-    return soap.ClienteDian(url, llave, certificado, ambiente=ambiente)
+    if timeout is None:
+        return soap.ClienteDian(url, llave, certificado, ambiente=ambiente)
+    return soap.ClienteDian(url, llave, certificado, ambiente=ambiente, timeout=timeout)
 
 
 def construir_cliente(documento, ambiente, *, llave=None, certificado=None):
