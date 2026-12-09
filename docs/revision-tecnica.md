@@ -842,10 +842,11 @@ va en la firma y el envío (**D3**), y puede leer la propia tabla de documentos.
    `PaymentDueDate`. El `digito_verificacion` del adquiriente pasa a ser de
    solo lectura: `Adquiriente.save` lo calcula del NIT y el que mandara el ERP
    se sobrescribía sin avisar. El nombre desglosado pasa a depender del tipo de
-   organización, en todos los tipos de documento: una persona natural exige
-   primer nombre y primer apellido, y a una jurídica se le descartan los
-   nombres. Antes el XML emitía `cac:Person` con que viniera cualquier parte del
-   nombre, fuera cual fuera el tipo. `responsabilidades` del adquiriente pasa a
+   organización, en todos los tipos de documento: a una jurídica se le descartan
+   los nombres. Antes el XML emitía `cac:Person` con que viniera cualquier parte
+   del nombre, fuera cual fuera el tipo. (Al principio una persona natural
+   exigía primer nombre y primer apellido; el 2026-12-09 pasó a ser opcional,
+   porque la DIAN no rechaza un documento sin `cac:Person`.) `responsabilidades` del adquiriente pasa a
    ser obligatoria como clave; admite la lista vacía, que sale como `R-99-PN`.
    El `correo` del adquiriente es obligatorio y con valor en todos los tipos (es
    a donde se notifica; antes el fallo salía al notificar, con el documento ya

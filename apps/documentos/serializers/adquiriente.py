@@ -20,12 +20,10 @@ IDENTIFICACIONES_PERSONA_JURIDICA = {
     "50": "NIT de otro país",
 }
 
-CAMPOS_NOMBRE =("primer_nombre", "segundo_nombre", "primer_apellido", "segundo_apellido")
-# Los segundos no: no todo el mundo tiene segundo nombre o segundo apellido.
-OBLIGATORIOS_PERSONA_NATURAL = {
-    "primer_nombre": "su primer nombre",
-    "primer_apellido": "su primer apellido",
-}
+# El nombre desglosado (`cac:Person`). Es opcional también en una persona
+# natural: la DIAN no rechaza por él (el grupo es 0..1 en el Anexo Técnico) y
+# hay ERPs que solo tienen la razón social.
+CAMPOS_NOMBRE = ("primer_nombre", "segundo_nombre", "primer_apellido", "segundo_apellido")
 # La dirección colombiana del XML: `cbc:ID` y `CityName` salen del municipio,
 # `CountrySubentity` del departamento y `AddressLine` de la dirección.
 OBLIGATORIOS_EN_COLOMBIA = {
@@ -35,11 +33,6 @@ OBLIGATORIOS_EN_COLOMBIA = {
 }
 # Son catálogos colombianos: fuera de Colombia no significan nada.
 SOLO_EN_COLOMBIA = ("departamento", "municipio")
-
-
-def mensaje_falta_en_persona_natural(campo):
-    """Mensaje para una persona natural a la que le falta parte del nombre."""
-    return f"Una persona natural debe informar {OBLIGATORIOS_PERSONA_NATURAL[campo]}."
 
 
 def mensaje_identificacion_de_persona(tipo_identificacion):
@@ -133,28 +126,22 @@ class AdquirienteSerializer(EstructuraEstricta, serializers.ModelSerializer):
         return attrs
 
     def _validar_nombre(self, attrs):
-        """El nombre desglosado depende del tipo de organización.
+        """El nombre desglosado es opcional; en una empresa se descarta.
 
-        Antes no dependía de nada: el XML emite ``cac:Person`` con que venga
-        cualquier parte del nombre, así que una persona natural salía sin él y
-        una empresa con nombres salía como si fuera una persona.
-
-        - **Persona natural:** primer nombre y primer apellido obligatorios.
+        - **Persona natural:** todos opcionales. La DIAN no rechaza un
+          documento sin ``cac:Person``, y el XML lo emite solo con las partes
+          que vengan.
         - **Persona jurídica:** los nombres se descartan, por decisión de
-          MarioA, en vez de rechazar el documento.
+          MarioA, en vez de rechazar el documento: si no, el XML la emitiría
+          con ``cac:Person`` como si fuera una persona.
 
-        Un nombre en ``null`` cuenta como vacío, en cualquier tipo.
+        Un nombre en ``null`` cuenta como vacío, en cualquier tipo. No
+        devuelve errores; conserva la forma de las otras reglas de ``validate``.
         """
         for campo in CAMPOS_NOMBRE:
             if campo in attrs and attrs[campo] is None:
                 attrs[campo] = ""
         codigo = getattr(attrs.get("tipo_organizacion"), "codigo", None)
-        if codigo == CODIGO_PERSONA_NATURAL:
-            return {
-                campo: mensaje_falta_en_persona_natural(campo)
-                for campo in OBLIGATORIOS_PERSONA_NATURAL
-                if not attrs.get(campo)
-            }
         if codigo == CODIGO_PERSONA_JURIDICA:
             for campo in CAMPOS_NOMBRE:
                 attrs[campo] = ""

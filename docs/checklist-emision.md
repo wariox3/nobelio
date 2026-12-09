@@ -317,9 +317,11 @@ con los otros dos; otro valor responde 400.
     de operación `remesa` responde 400.
   El `digito_verificacion` del `adquiriente` no se envía: lo calcula el sistema
   a partir del NIT, y mandarlo responde 400 con `campo_solo_lectura`.
-  Si el `adquiriente` es persona natural (`tipo_organizacion` 2), `primer_nombre` y
-  `primer_apellido` son obligatorios; los segundos, opcionales. Si es persona
-  jurídica (1), los nombres que vengan se descartan. Los cuatro admiten `null`,
+  El nombre desglosado del `adquiriente` (`primer_nombre`, `segundo_nombre`,
+  `primer_apellido`, `segundo_apellido`) es opcional: la DIAN no rechaza un
+  documento sin `cac:Person`, y el XML lo emite solo con las partes que vengan.
+  Si es persona jurídica (`tipo_organizacion` 1), los nombres que vengan se
+  descartan. Los cuatro admiten `null`,
   que se guarda como vacío. Una persona jurídica solo se identifica con NIT
   (31), documento de identificación extranjero (42) o NIT de otro país (50);
   otro tipo responde 400. Vale también en el documento soporte.
