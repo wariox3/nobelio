@@ -66,18 +66,14 @@ class DocumentoRecibidoDetalleSerializer(DocumentoRecibidoSerializer):
     respuesta (``GET {id}/detalle/``).
 
     Las listas no salen del modelo: las arma la vista, que es la que sabe qué
-    alcanza quien pide, y las pasa en el contexto (``eventos``, ``adjuntos`` y
-    ``otros_adjuntos``).
+    alcanza quien pide, y las pasa en el contexto (``eventos`` y ``adjuntos``).
     """
 
     eventos = serializers.SerializerMethodField()
     adjuntos = serializers.SerializerMethodField()
-    otros_adjuntos = serializers.SerializerMethodField()
 
     class Meta(DocumentoRecibidoSerializer.Meta):
-        fields = DocumentoRecibidoSerializer.Meta.fields + [
-            "eventos", "adjuntos", "otros_adjuntos",
-        ]
+        fields = DocumentoRecibidoSerializer.Meta.fields + ["eventos", "adjuntos"]
         read_only_fields = fields
 
     @extend_schema_field(EventoSerializer(many=True))
@@ -88,13 +84,9 @@ class DocumentoRecibidoDetalleSerializer(DocumentoRecibidoSerializer):
 
     @extend_schema_field(AdjuntoSerializer(many=True))
     def get_adjuntos(self, documento):
-        """Los archivos del documento: XML recibido, XML del documento y PDF."""
+        """Los archivos del documento (``xml``, ``xml_documento`` y ``pdf``) y
+        los demás del correo del que vino (``otro``)."""
         return AdjuntoSerializer(self.context["adjuntos"], many=True).data
-
-    @extend_schema_field(AdjuntoSerializer(many=True))
-    def get_otros_adjuntos(self, documento):
-        """Los demás archivos del correo del que vino (rol ``otro``)."""
-        return AdjuntoSerializer(self.context["otros_adjuntos"], many=True).data
 
 
 class RegistroCompraSerializer(serializers.Serializer):

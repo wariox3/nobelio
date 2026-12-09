@@ -4,7 +4,7 @@ import logging
 import requests
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, OuterRef, Q
 from rest_framework import filters, mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.parsers import MultiPartParser
@@ -456,10 +456,10 @@ class DocumentoRecibidoViewSet(
           orden en que se pidieron y en cualquier estado (también los
           rechazados y los que quedaron en error).
         - ``adjuntos``: los archivos del documento, uno por rol como máximo
-          (``xml``, ``xml_documento`` y ``pdf``).
-        - ``otros_adjuntos``: los demás archivos del correo del que vino (rol
-          ``otro``), que no son de ningún documento. Si el correo trajo varios
-          documentos, todos muestran los mismos.
+          (``xml``, ``xml_documento`` y ``pdf``), y los demás del correo del
+          que vino (rol ``otro``), que no son de ningún documento. ``rol``
+          dice cuál es cuál. Si el correo trajo varios documentos, todos
+          muestran los mismos ``otro``.
 
         Solo metadatos: los archivos se bajan con
         ``/api/recepcion/adjunto/{id}/descargar/`` y los XML del evento con
@@ -467,16 +467,18 @@ class DocumentoRecibidoViewSet(
         """
         documento = self.get_object()
         # Los adjuntos sin documento son del correo y su emisor es el del
-        # correo, que puede no ser el del documento: se acotan con la misma
-        # regla que `/api/recepcion/adjunto/`.
+        # correo, que puede no ser el del documento: todos se acotan con la
+        # misma regla que `/api/recepcion/adjunto/`.
         contexto = {
             **self.get_serializer_context(),
             "eventos": Evento.objects.filter(documento=documento)
             .select_related("evento_radian", "concepto_reclamo")
             .order_by("creado_en", "id"),
-            "adjuntos": documento.adjuntos.order_by("creado_en", "id"),
-            "otros_adjuntos": adjuntos_visibles(request)
-            .filter(correo_id=documento.correo_id, documento__isnull=True)
+            "adjuntos": adjuntos_visibles(request)
+            .filter(
+                Q(documento=documento)
+                | Q(correo_id=documento.correo_id, documento__isnull=True)
+            )
             .order_by("creado_en", "id"),
         }
         return Response(
