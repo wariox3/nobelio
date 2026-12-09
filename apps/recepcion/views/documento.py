@@ -25,8 +25,8 @@ from apps.nucleo.registro import campos
 from apps.recepcion import (
     adjuntos, compra, descarte, eventos, procesamiento, serializers, verificacion,
 )
-from apps.recepcion.models import Adjunto, Documento
-from apps.recepcion.views.adjunto import descarga
+from apps.recepcion.models import Adjunto, Documento, Evento
+from apps.recepcion.views.adjunto import adjuntos_visibles, descarga
 from apps.seguridad.alcance import AlcanceEmisorMixin, usuario_del_request
 
 logger = logging.getLogger(__name__)
@@ -73,6 +73,9 @@ class DocumentoRecibidoViewSet(
     ``POST {id}/evento/`` pide un evento RADIAN sobre la factura (030, 031,
     032 o 033); ``radian_estado`` resume el último que la DIAN registró, y el
     detalle está en ``/api/recepcion/evento/?documento=<uuid>``.
+
+    ``GET {id}/detalle/`` trae en una sola respuesta el documento, sus eventos
+    RADIAN y sus adjuntos, más los demás archivos del correo del que vino.
 
     ``POST {id}/registrar-compra/`` lo marca como registrado en el software
     del integrador, con el código que le dio allá (``referencia_externa``);
@@ -441,6 +444,44 @@ class DocumentoRecibidoViewSet(
         except requests.RequestException as exc:
             raise error_pasarela_dian(exc)
         return Response(datos_eventos_radian(resultado))
+
+    @extend_schema(responses={200: serializers.DocumentoRecibidoDetalleSerializer})
+    @action(detail=True, methods=["get"])
+    def detalle(self, request, pk=None):
+        """El documento con sus eventos RADIAN y sus adjuntos, en una sola respuesta.
+
+        Son los mismos campos de ``GET {id}/``, más:
+
+        - ``eventos``: los de ``/api/recepcion/evento/?documento=<id>``, en el
+          orden en que se pidieron y en cualquier estado (también los
+          rechazados y los que quedaron en error).
+        - ``adjuntos``: los archivos del documento, uno por rol como máximo
+          (``xml``, ``xml_documento`` y ``pdf``).
+        - ``otros_adjuntos``: los demás archivos del correo del que vino (rol
+          ``otro``), que no son de ningún documento. Si el correo trajo varios
+          documentos, todos muestran los mismos.
+
+        Solo metadatos: los archivos se bajan con
+        ``/api/recepcion/adjunto/{id}/descargar/`` y los XML del evento con
+        ``/api/recepcion/evento/{id}/xml/`` y ``respuesta/``.
+        """
+        documento = self.get_object()
+        # Los adjuntos sin documento son del correo y su emisor es el del
+        # correo, que puede no ser el del documento: se acotan con la misma
+        # regla que `/api/recepcion/adjunto/`.
+        contexto = {
+            **self.get_serializer_context(),
+            "eventos": Evento.objects.filter(documento=documento)
+            .select_related("evento_radian", "concepto_reclamo")
+            .order_by("creado_en", "id"),
+            "adjuntos": documento.adjuntos.order_by("creado_en", "id"),
+            "otros_adjuntos": adjuntos_visibles(request)
+            .filter(correo_id=documento.correo_id, documento__isnull=True)
+            .order_by("creado_en", "id"),
+        }
+        return Response(
+            serializers.DocumentoRecibidoDetalleSerializer(documento, context=contexto).data
+        )
 
     @extend_schema(responses=RESPUESTA_XML)
     @action(detail=True, methods=["get"])

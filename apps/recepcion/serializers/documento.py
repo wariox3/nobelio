@@ -1,7 +1,11 @@
 """Serializers de los documentos recibidos."""
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from apps.recepcion.models import Documento
+
+from .adjunto import AdjuntoSerializer
+from .evento import EventoSerializer
 
 
 class DocumentoRecibidoResumenSerializer(serializers.ModelSerializer):
@@ -55,6 +59,42 @@ class DocumentoRecibidoSerializer(serializers.ModelSerializer):
             "tiene_xml_factura", "tiene_pdf", "creado_en",
         ]
         read_only_fields = fields
+
+
+class DocumentoRecibidoDetalleSerializer(DocumentoRecibidoSerializer):
+    """Un documento recibido con sus eventos y sus adjuntos, en una sola
+    respuesta (``GET {id}/detalle/``).
+
+    Las listas no salen del modelo: las arma la vista, que es la que sabe qué
+    alcanza quien pide, y las pasa en el contexto (``eventos``, ``adjuntos`` y
+    ``otros_adjuntos``).
+    """
+
+    eventos = serializers.SerializerMethodField()
+    adjuntos = serializers.SerializerMethodField()
+    otros_adjuntos = serializers.SerializerMethodField()
+
+    class Meta(DocumentoRecibidoSerializer.Meta):
+        fields = DocumentoRecibidoSerializer.Meta.fields + [
+            "eventos", "adjuntos", "otros_adjuntos",
+        ]
+        read_only_fields = fields
+
+    @extend_schema_field(EventoSerializer(many=True))
+    def get_eventos(self, documento):
+        """Los eventos RADIAN pedidos sobre el documento, en el orden en que se
+        pidieron, en cualquier estado."""
+        return EventoSerializer(self.context["eventos"], many=True).data
+
+    @extend_schema_field(AdjuntoSerializer(many=True))
+    def get_adjuntos(self, documento):
+        """Los archivos del documento: XML recibido, XML del documento y PDF."""
+        return AdjuntoSerializer(self.context["adjuntos"], many=True).data
+
+    @extend_schema_field(AdjuntoSerializer(many=True))
+    def get_otros_adjuntos(self, documento):
+        """Los demás archivos del correo del que vino (rol ``otro``)."""
+        return AdjuntoSerializer(self.context["otros_adjuntos"], many=True).data
 
 
 class RegistroCompraSerializer(serializers.Serializer):

@@ -178,6 +178,11 @@ ver con la autenticación de la API (`docs/autenticacion.md`).
   - Descargas: `xml/` (como llegó), `xml-factura/` (el documento sin el
     AttachedDocument; si llegó suelto, el mismo de `xml/`) y `pdf/` (400 si el
     proveedor no lo mandó). `tiene_pdf` y `tiene_xml_factura` lo anticipan.
+  - Detalle `GET {id}/detalle/` (2026-12-09): los campos de `GET {id}/` más
+    `eventos` (todos, en orden de solicitud), `adjuntos` (los del documento,
+    uno por rol) y `otros_adjuntos` (los `otro` del correo, que no son de
+    ningún documento; acotados con `adjuntos_visibles`, porque su emisor es el
+    del correo). Solo metadatos; los archivos se bajan por sus rutas.
 - **Carga manual `POST /api/recepcion/documento/cargar/`** (2026-10-08), para
   quien no quiere recibir por correo. `multipart/form-data` con `emisor` y
   `archivo` (`.zip` o `.xml`, hasta 10 MB). Se procesa en el request con la

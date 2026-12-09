@@ -3,6 +3,7 @@ from .adjunto import AdjuntoSerializer
 from .carga import CargaDocumentoSerializer, ResultadoCargaSerializer
 from .correo import CorreoSerializer
 from .documento import (
+    DocumentoRecibidoDetalleSerializer,
     DocumentoRecibidoResumenSerializer,
     DocumentoRecibidoSerializer,
     RegistroCompraSerializer,
@@ -19,6 +20,7 @@ __all__ = [
     "AdjuntoSerializer",
     "CargaDocumentoSerializer",
     "CorreoSerializer",
+    "DocumentoRecibidoDetalleSerializer",
     "DocumentoRecibidoResumenSerializer",
     "DocumentoRecibidoSerializer",
     "EventoSerializer",
