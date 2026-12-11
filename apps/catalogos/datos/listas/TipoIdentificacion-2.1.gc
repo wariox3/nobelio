@@ -156,5 +156,16 @@
 				<SimpleValue>PEP</SimpleValue>
 			</Value>
 		</Row>
+		<Row>
+			<Value ColumnRef="code">
+				<SimpleValue>48</SimpleValue>
+			</Value>
+			<Value ColumnRef="id">
+				<SimpleValue>48</SimpleValue>
+			</Value>
+			<Value ColumnRef="name">
+				<SimpleValue>PPT (Permiso por Protección Temporal)</SimpleValue>
+			</Value>
+		</Row>
 	</SimpleCodeList>
 </gc:CodeList>

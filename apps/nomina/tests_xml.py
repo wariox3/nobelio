@@ -205,3 +205,59 @@ class NominaXMLTests(TestCase):
         )
         if not esquema.validate(arbol):
             self.fail("Nómina inválida contra el XSD:\n" + str(esquema.error_log))
+
+
+class PartesSalarialesTests(TestCase):
+    """La parte salarial o no salarial que no se pagó no sale en el XML.
+
+    La DIAN rechaza esos atributos en cero aunque el XSD los acepte: NIE140 con
+    ``BonificacionNS`` y NIE151 con ``PagoS`` del bono EPCTV.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.base = crear_emisor_de_nomina()
+        cls.nomina, _ = crear_nomina(cls.base)
+
+    def _devengados(self, *conceptos):
+        from decimal import Decimal
+
+        from apps.nomina.models import NominaConcepto as NC
+
+        NC.objects.bulk_create([
+            NC(nomina=self.nomina, grupo=NC.Grupo.DEVENGADO, concepto=concepto,
+               valor=Decimal(valor),
+               valor_no_salarial=None if no_salarial is None else Decimal(no_salarial))
+            for concepto, valor, no_salarial in conceptos
+        ])
+        xml = xml_nomina.generar_xml_nomina(
+            self.nomina, software=self.base["software"], ambiente=2,
+            pin=self.base["software"].pin,
+        )
+        ns = xml_nomina.ConstructorNominaXML.ns_raiz
+        return etree.fromstring(xml).find(f"{{{ns}}}Devengados"), ns
+
+    def test_el_bono_epctv_solo_no_salarial_sale_sin_pago_salarial(self):
+        dev, ns = self._devengados(("bono_epctv", "0", "800000"))
+        bono = dev.find(f"{{{ns}}}BonoEPCTVs/{{{ns}}}BonoEPCTV")
+        self.assertIsNone(bono.get("PagoS"))
+        self.assertEqual(bono.get("PagoNS"), "800000.00")
+
+    def test_la_bonificacion_salarial_sale_sin_no_salarial_en_cero(self):
+        dev, ns = self._devengados(("bonificacion", "109432", "0"))
+        bonificacion = dev.find(f"{{{ns}}}Bonificaciones/{{{ns}}}Bonificacion")
+        self.assertEqual(bonificacion.get("BonificacionS"), "109432.00")
+        self.assertIsNone(bonificacion.get("BonificacionNS"))
+
+    def test_los_viaticos_solo_no_salariales_salen_sin_parte_salarial(self):
+        dev, ns = self._devengados(("viaticos", "0", "200000"))
+        transporte = [t for t in dev.findall(f"{{{ns}}}Transporte")
+                      if t.get("ViaticoManuAlojNS")]
+        self.assertEqual(len(transporte), 1)
+        self.assertIsNone(transporte[0].get("ViaticoManuAlojS"))
+
+    def test_el_otro_concepto_solo_no_salarial_sale_sin_parte_salarial(self):
+        dev, ns = self._devengados(("otro_concepto", "0", "966667"))
+        otro = dev.find(f"{{{ns}}}OtrosConceptos/{{{ns}}}OtroConcepto")
+        self.assertIsNone(otro.get("ConceptoS"))
+        self.assertEqual(otro.get("ConceptoNS"), "966667.00")

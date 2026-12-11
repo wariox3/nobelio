@@ -105,14 +105,13 @@ def _valor(monto) -> str:
 def _partes_salariales(fila) -> tuple[str | None, str | None]:
     """Parte salarial y no salarial de un concepto partido, para el XML.
 
-    Las dos son opcionales en el XSD, pero la DIAN rechaza la salarial en cero
-    (regla NIE147 en ``OtroConcepto``): un concepto solo no salarial tiene que
-    salir sin ese atributo, no con ``0.00``. Si no hay parte no salarial, la
-    salarial se emite siempre, aunque sea cero, para no dejar el elemento vacío.
+    Las dos son opcionales en el XSD, pero la DIAN rechaza cualquiera de las dos
+    en cero: la salarial (NIE147 en ``OtroConcepto``, NIE151 con ``PagoS`` del
+    ``BonoEPCTV``) y la no salarial (NIE140 con ``BonificacionNS``). La parte que
+    no se pagó sale sin atributo, no con ``0.00``. Si no hay parte no salarial,
+    la salarial se emite siempre, aunque sea cero, para no dejar el elemento vacío.
     """
-    no_salarial = (
-        _valor(fila.valor_no_salarial) if fila.valor_no_salarial is not None else None
-    )
+    no_salarial = _valor(fila.valor_no_salarial) if fila.valor_no_salarial else None
     if no_salarial is not None and not fila.valor:
         return None, no_salarial
     return _valor(fila.valor), no_salarial
@@ -446,9 +445,9 @@ class ConstructorNominaXML:
         for fila in filas.get(NC.Concepto.AUXILIO_TRANSPORTE, []):
             _sub(dev, "Transporte", AuxilioTransporte=_valor(fila.valor))
         for fila in filas.get(NC.Concepto.VIATICOS, []):
+            salarial, no_salarial = _partes_salariales(fila)
             _sub(dev, "Transporte",
-                 ViaticoManuAlojS=_valor(fila.valor),
-                 ViaticoManuAlojNS=_valor(fila.valor_no_salarial))
+                 ViaticoManuAlojS=salarial, ViaticoManuAlojNS=no_salarial)
 
         for concepto, contenedor, etiqueta in (
             (NC.Concepto.HED, "HEDs", "HED"),
@@ -477,8 +476,7 @@ class ConstructorNominaXML:
         for fila in filas.get(NC.Concepto.PRIMA, [])[:1]:
             _sub(dev, "Primas",
                  Cantidad=int(fila.cantidad or 0), Pago=_valor(fila.valor),
-                 PagoNS=_valor(fila.valor_no_salarial)
-                 if fila.valor_no_salarial is not None else None)
+                 PagoNS=_partes_salariales(fila)[1])
 
         # `Cesantias` es un solo elemento con el pago y sus intereses: dos filas
         # nuestras que aquí se juntan.
@@ -553,13 +551,13 @@ class ConstructorNominaXML:
         alimentacion = filas.get(NC.Concepto.BONO_EPCTV_ALIMENTACION, [])
         if bonos or alimentacion:
             cont = _sub(dev, "BonoEPCTVs")
-            bono = (bonos or [None])[0]
-            alim = (alimentacion or [None])[0]
+            pago_s, pago_ns = _partes_salariales(bonos[0]) if bonos else (None, None)
+            alim_s, alim_ns = (
+                _partes_salariales(alimentacion[0]) if alimentacion else (None, None)
+            )
             _sub(cont, "BonoEPCTV",
-                 PagoS=_valor(bono.valor) if bono else None,
-                 PagoNS=_valor(bono.valor_no_salarial) if bono else None,
-                 PagoAlimentacionS=_valor(alim.valor) if alim else None,
-                 PagoAlimentacionNS=_valor(alim.valor_no_salarial) if alim else None)
+                 PagoS=pago_s, PagoNS=pago_ns,
+                 PagoAlimentacionS=alim_s, PagoAlimentacionNS=alim_ns)
 
         self._valores(dev, filas.get(NC.Concepto.COMISION, []), "Comisiones", "Comision")
         self._valores(dev, filas.get(NC.Concepto.PAGO_TERCERO, []), "PagosTerceros",

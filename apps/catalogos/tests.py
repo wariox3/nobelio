@@ -154,9 +154,10 @@ class IdsFijosTests(SimpleTestCase):
                 self.assertEqual(len(codigos), len(set(codigos)))
 
     def test_codigos_que_no_publica_la_dian(self):
-        """Añadidos a mano: el PEP, el P.O.S. y las listas de nómina."""
+        """Añadidos a mano: el PEP, el PPT, el P.O.S. y las listas de nómina."""
         tabla = _tabla_de_ids()
         self.assertEqual(tabla["TipoIdentificacion"]["47"], 47)
+        self.assertEqual(tabla["TipoIdentificacion"]["48"], 48)
         self.assertEqual(tabla["TipoFactura"]["20"], 9)
         self.assertEqual(len(tabla["PeriodoNomina"]), 6)
         self.assertEqual(len(tabla["TipoContrato"]), 5)

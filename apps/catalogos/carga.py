@@ -62,8 +62,8 @@ class Lista:
 # enlazan a ellos.
 LISTAS = (
     # Caja de herramientas de factura electrónica. A `TipoDocumento` y
-    # `TipoIdentificacion` se les añadieron a mano el `20` (P.O.S.) y el `47`
-    # (PEP), que no vienen en ninguna lista de la DIAN.
+    # `TipoIdentificacion` se les añadieron a mano el `20` (P.O.S.), el `47`
+    # (PEP) y el `48` (PPT), que no vienen en ninguna lista de la DIAN.
     Lista("TipoDocumento", models.TipoFactura),
     # Solo la de factura: las de nota y documento soporte no se eligen, el
     # código sale del documento (ver `TipoOperacion`).
