@@ -103,7 +103,11 @@ ver con la autenticación de la API (`docs/autenticacion.md`).
   - `apps/recepcion/procesamiento.py` descarga el MIME de R2 (`r2.py`) y
     guarda asunto y `Message-ID` decodificados. Si el remitente es
     `forwarding-noreply@google.com`, el estado es `confirmacion_reenvio` y en
-    `confirmacion_reenvio` quedan el código y el enlace; si no, `procesado`.
+    `confirmacion_reenvio` quedan el código y el enlace. Si es
+    `noreply@zoho.com` (Zoho Mail), también `confirmacion_reenvio`, con el
+    código (`Confirmation code`, en el HTML) y la cuenta que reenvía; si Zoho
+    cambia el texto y no aparece el código, queda el correo entero sin
+    etiquetas. Si no es ninguno de los dos, `procesado`.
   - Solo procesa correos `pendiente` o `error`: puede correr dos veces sin
     efecto doble, y un correo en error se reprocesa reencolándolo.
   - Fallos transitorios de R2 (red, 5xx): 5 reintentos a 1, 2, 4, 8 y 16

@@ -17,6 +17,7 @@ usa el comando ``reprocesar_correos``.
 ``cargar`` registra un ZIP o XML que un usuario sube a mano: la misma
 extracción y el mismo guardado, pero en el request y para un emisor fijo.
 """
+import html
 import logging
 import re
 from dataclasses import dataclass, field
@@ -47,6 +48,18 @@ REMITENTE_GMAIL = "forwarding-noreply@google.com"
 # y el enlace en el cuerpo.
 CODIGO_GMAIL = re.compile(r"\(#(\d+)\)")
 ENLACE_GMAIL = re.compile(r"https://mail(?:-settings)?\.google\.com/mail/\S+")
+# Zoho Mail manda solo HTML, con el código en el cuerpo ("Confirmation code :
+# <b>57d5…</b>") y la cuenta que reenvía en la frase anterior ("...has been
+# setup from <cuenta> to automatically forward..."). Se busca sobre el texto ya
+# sin etiquetas.
+REMITENTE_ZOHO = "noreply@zoho.com"
+CODIGO_ZOHO = re.compile(
+    r"(?:confirmation code|c[oó]digo de confirmaci[oó]n)\s*:\s*([A-Za-z0-9]+)", re.I,
+)
+CUENTA_ZOHO = re.compile(r"\bfrom\s+(\S+@\S+?)\s+to\b", re.I)
+# Si Zoho cambia el texto y no se encuentra el código, se guarda el correo
+# entero (sin etiquetas), hasta este largo: la empresa lo lee ahí.
+LARGO_CONFIRMACION = 4000
 
 # Lo que ya terminó no se vuelve a procesar: la tarea puede correr dos veces
 # (``acks_late``) y el endpoint puede reencolar un correo que sigue pendiente.
@@ -206,13 +219,17 @@ def _descargar(raw_key):
 
 
 def _aplicar_cabeceras(correo, mensaje):
-    """Llena asunto y Message-ID, y reconoce la confirmación de Gmail."""
+    """Llena asunto y Message-ID, y reconoce la confirmación de reenvío de
+    Gmail o de Zoho."""
     correo.asunto = _cabecera(mensaje, "subject")
     correo.message_id = _cabecera(mensaje, "message-id")
     remitente = parseaddr(_cabecera(mensaje, "from"))[1].lower()
     if remitente == REMITENTE_GMAIL:
         correo.estado = Correo.Estado.CONFIRMACION_REENVIO
         correo.confirmacion_reenvio = _confirmacion_gmail(correo.asunto, mensaje)
+    elif remitente == REMITENTE_ZOHO:
+        correo.estado = Correo.Estado.CONFIRMACION_REENVIO
+        correo.confirmacion_reenvio = _confirmacion_zoho(mensaje)
 
 
 def _registrar_documentos(correo, mensaje):
@@ -434,3 +451,34 @@ def _confirmacion_gmail(asunto, mensaje):
         # El \S+ se lleva la puntuación que cierra la frase o la etiqueta HTML.
         lineas.append("enlace: " + enlace.group(0).rstrip('.,;)>"'))
     return "\n".join(lineas)
+
+
+def _confirmacion_zoho(mensaje):
+    """El código y la cuenta que reenvía, en dos líneas; sin código, el texto
+    del correo entero."""
+    texto = _texto_del_cuerpo(mensaje)
+    codigo = CODIGO_ZOHO.search(texto)
+    if codigo is None:
+        return texto[:LARGO_CONFIRMACION]
+    lineas = [f"codigo: {codigo.group(1)}"]
+    if cuenta := CUENTA_ZOHO.search(texto):
+        lineas.append(f"cuenta: {cuenta.group(1)}")
+    return "\n".join(lineas)
+
+
+def _texto_del_cuerpo(mensaje):
+    """El cuerpo como texto: el plano, o el HTML sin estilos ni etiquetas, una
+    línea por bloque y sin líneas vacías."""
+    cuerpo = mensaje.get_body(preferencelist=("plain", "html"))
+    if cuerpo is None:
+        return ""
+    try:
+        texto = cuerpo.get_content()
+    except Exception:
+        return ""
+    if cuerpo.get_content_type() == "text/html":
+        texto = re.sub(r"(?is)<(script|style|head)\b.*?</\1>", "", texto)
+        texto = re.sub(r"(?i)<br\s*/?>|</(?:p|div|tr|li|h\d)>", "\n", texto)
+        texto = html.unescape(re.sub(r"<[^>]+>", " ", texto))
+    lineas = (" ".join(linea.split()) for linea in texto.splitlines())
+    return "\n".join(linea for linea in lineas if linea)

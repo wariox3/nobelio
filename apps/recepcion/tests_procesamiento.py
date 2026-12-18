@@ -1,4 +1,4 @@
-"""La tarea ``procesar_correo``: cabeceras del MIME, confirmación de Gmail,
+"""La tarea ``procesar_correo``: cabeceras del MIME, confirmación de Gmail o Zoho,
 reintentos ante fallos de R2 y registro de los documentos."""
 import hashlib
 from decimal import Decimal
@@ -37,6 +37,26 @@ MIME_GMAIL = (
     "\r\n"
     "Para permitir el reenvio, haz clic en el enlace:\r\n"
     "https://mail-settings.google.com/mail/vf-%5BANGjdJ%5D-abc.\r\n"
+).encode()
+
+# Con la forma del que manda Zoho Mail: solo HTML, con estilos, y el código en
+# negrita dentro de un párrafo.
+MIME_ZOHO = (
+    "From: noreply@zoho.com\r\n"
+    "To: 901192048@recepcion.rededoc.co\r\n"
+    "Subject: Important! Provide the authorization code for email auto-forwarding"
+    " to this account.\r\n"
+    "Message-ID: <zoho1@zoho.com>\r\n"
+    "Content-Type: text/html; charset=utf-8\r\n"
+    "\r\n"
+    "<html><head><style>.a { margin: 0 }</style></head><body>"
+    "<div class=\"content-portion\"><p>Hello,</p>"
+    "<p>Email auto-forwarding has been setup from facturas@empresa.example to"
+    " automatically forward the incoming emails to the account"
+    " 901192048@recepcion.rededoc.co.</p>"
+    "<p> Confirmation code : <b>57d5c72409194e408acf754f26c806e6</b></p>"
+    "<p style=\"margin-top: 22px;\"> Regards, <br /> The Zoho Team</p>"
+    "</div></body></html>\r\n"
 ).encode()
 
 
@@ -80,6 +100,28 @@ class ProcesarCorreoTests(TestCase):
             "codigo: 123456789\n"
             "enlace: https://mail-settings.google.com/mail/vf-%5BANGjdJ%5D-abc",
         )
+
+    def test_reconoce_la_confirmacion_de_reenvio_de_zoho(self):
+        self.descargar.return_value = MIME_ZOHO
+
+        self.procesar()
+
+        self.assertEqual(self.correo.estado, Correo.Estado.CONFIRMACION_REENVIO)
+        self.assertEqual(
+            self.correo.confirmacion_reenvio,
+            "codigo: 57d5c72409194e408acf754f26c806e6\n"
+            "cuenta: facturas@empresa.example",
+        )
+
+    def test_si_zoho_cambia_el_texto_guarda_el_correo_entero(self):
+        self.descargar.return_value = MIME_ZOHO.replace(b"Confirmation code", b"Clave")
+
+        self.procesar()
+
+        self.assertEqual(self.correo.estado, Correo.Estado.CONFIRMACION_REENVIO)
+        self.assertTrue(self.correo.confirmacion_reenvio.startswith("Hello,\n"))
+        self.assertIn("Clave : 57d5c72409194e408acf754f26c806e6", self.correo.confirmacion_reenvio)
+        self.assertNotIn("<", self.correo.confirmacion_reenvio)
 
     def test_lo_ya_procesado_no_se_vuelve_a_procesar(self):
         self.procesar()
