@@ -1,7 +1,7 @@
 """API de nóminas electrónicas y acciones del ciclo de vida DIAN."""
 import requests
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count
 from django.http import HttpResponse
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema, inline_serializer
@@ -21,6 +21,7 @@ from apps.dian.esquema import (
 from apps.documentos.models import DocumentoEstado
 from apps.nomina import serializers
 from apps.nomina.models import Nomina
+from apps.nomina.servicios import ESTADOS_MONITOR, conteos_monitor
 from apps.nucleo.api import ErrorSolicitud, entero_de_query
 from apps.nucleo.esquema import ErrorSerializer
 from apps.seguridad.alcance import AlcanceEmisorMixin, LlaveGlobal
@@ -121,11 +122,6 @@ RESPUESTA_EMITIR_PENDIENTES = inline_serializer(
 # un envío anterior que no llegó a la DIAN.
 ESTADOS_POR_EMITIR = (DocumentoEstado.Nombre.BORRADOR, DocumentoEstado.Nombre.FIRMADO)
 
-# Lo que cuenta `resumen-monitor/`.
-ESTADOS_MONITOR = (
-    DocumentoEstado.Nombre.BORRADOR, DocumentoEstado.Nombre.FIRMADO,
-    DocumentoEstado.Nombre.ENVIADO, DocumentoEstado.Nombre.RECHAZADO,
-)
 RESPUESTA_RESUMEN_MONITOR_NOMINA = inline_serializer(
     name="ResumenMonitorNominaRespuesta",
     fields={str(nombre): campos.IntegerField() for nombre in ESTADOS_MONITOR},
@@ -255,11 +251,7 @@ class NominaViewSet(
         `borrador`, `firmado`, `enviado` y `rechazado`. Respeta el alcance y
         los filtros del listado (p. ej. ``?emisor=2``).
         """
-        qs = self.get_queryset().prefetch_related(None).order_by()
-        return Response(qs.aggregate(**{
-            nombre: Count("id", filter=Q(estado__nombre=nombre))
-            for nombre in ESTADOS_MONITOR
-        }))
+        return Response(conteos_monitor(self.get_queryset()))
 
     @extend_schema(
         request=None,

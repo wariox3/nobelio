@@ -6459,6 +6459,49 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/monitor/:
+    get:
+      operationId: monitor_retrieve
+      description: |-
+        Conteos por estado, software sin set, gráfica por hora y últimos documentos.
+
+        - `documentos` y `nominas`: lo mismo que sus `resumen-monitor/`.
+        - `software_sin_set`: softwares cuyo Set de Pruebas no está aceptado.
+        - `emitidos_por_hora`: 24 franjas de una hora en la zona del servidor
+          (`TIME_ZONE`), la última es la actual; las vacías van en 0. Cuenta
+          por `fecha_emision` y `hora_emision` y deja fuera los borradores,
+          cuya fecha es la de creación y no la de emisión.
+        - `ultimos_documentos`: los 10 de producción (`ambiente = 1`) más
+          recientes, con la forma del listado de documentos.
+      parameters:
+      - in: query
+        name: emisor
+        schema:
+          type: integer
+        description: Acota todo el resumen a un emisor (dentro del alcance).
+      tags:
+      - monitor
+      security:
+      - LlaveApi: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MonitorRespuesta'
+          description: ''
+        '429':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/nomina/empleado/:
     get:
       operationId: nomina_empleado_list
@@ -7543,7 +7586,8 @@ paths:
         ``POST /api/recepcion/documento/cargar/``.
 
         Filtros: ``?emisor=<id>``, ``?estado=pendiente|procesado|...``,
-        ``?origen=correo|carga`` y
+        ``?origen=correo|carga``, ``?envelope_to=<texto>`` (el destinatario lo
+        contiene, sin distinguir mayúsculas) y
         ``?desde=AAAA-MM-DD`` / ``?hasta=AAAA-MM-DD`` sobre ``recibido_en``, ambos
         inclusive. ``?search=`` busca en remitente, asunto y Message-ID, y
         ``?ordering=`` ordena por ``recibido_en`` o ``estado``. Pagina de 25 en
@@ -7615,7 +7659,8 @@ paths:
         ``POST /api/recepcion/documento/cargar/``.
 
         Filtros: ``?emisor=<id>``, ``?estado=pendiente|procesado|...``,
-        ``?origen=correo|carga`` y
+        ``?origen=correo|carga``, ``?envelope_to=<texto>`` (el destinatario lo
+        contiene, sin distinguir mayúsculas) y
         ``?desde=AAAA-MM-DD`` / ``?hasta=AAAA-MM-DD`` sobre ``recibido_en``, ambos
         inclusive. ``?search=`` busca en remitente, asunto y Message-ID, y
         ``?ordering=`` ordena por ``recibido_en`` o ``estado``. Pagina de 25 en
@@ -7829,6 +7874,64 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/recepcion/correo/{id}/mime/:
+    get:
+      operationId: recepcion_correo_mime_retrieve
+      description: |-
+        El correo original tal como llegó (``.eml``), bajado de R2.
+
+        Con el mismo alcance que el resto de la vista. Una carga manual no
+        tiene MIME: 404, igual que un correo cuyo MIME ya no está en R2. Sin
+        las variables ``R2_*``, 503; si R2 falla, 502.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: Un valor de entero único que identifique este correo recibido.
+        required: true
+      tags:
+      - recepcion
+      security:
+      - LlaveApi: []
+      responses:
+        '200':
+          content:
+            message/rfc822:
+              schema:
+                type: string
+                format: binary
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '429':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/recepcion/documento/:
     get:
       operationId: recepcion_documento_list
@@ -7869,8 +7972,12 @@ paths:
         032 o 033); ``radian_estado`` resume el último que la DIAN registró, y el
         detalle está en ``/api/recepcion/evento/?documento=<uuid>``.
 
+        ``GET {id}/detalle/`` trae en una sola respuesta el documento, sus eventos
+        RADIAN y sus adjuntos, más los demás archivos del correo del que vino.
+
         ``POST {id}/registrar-compra/`` lo marca como registrado en el software
-        del integrador, con el código que le dio allá (``referencia_externa``).
+        del integrador, con el código que le dio allá (``referencia_externa``);
+        ``POST {id}/desvincular-compra/`` quita esa marca y la referencia.
 
         Los archivos se bajan con ``xml/`` (el XML tal como llegó), ``xml-factura/``
         (el documento, sin el AttachedDocument) y ``pdf/``. Son ``Adjunto`` del
@@ -7963,8 +8070,12 @@ paths:
         032 o 033); ``radian_estado`` resume el último que la DIAN registró, y el
         detalle está en ``/api/recepcion/evento/?documento=<uuid>``.
 
+        ``GET {id}/detalle/`` trae en una sola respuesta el documento, sus eventos
+        RADIAN y sus adjuntos, más los demás archivos del correo del que vino.
+
         ``POST {id}/registrar-compra/`` lo marca como registrado en el software
-        del integrador, con el código que le dio allá (``referencia_externa``).
+        del integrador, con el código que le dio allá (``referencia_externa``);
+        ``POST {id}/desvincular-compra/`` quita esa marca y la referencia.
 
         Los archivos se bajan con ``xml/`` (el XML tal como llegó), ``xml-factura/``
         (el documento, sin el AttachedDocument) y ``pdf/``. Son ``Adjunto`` del
@@ -8040,6 +8151,79 @@ paths:
                 $ref: '#/components/schemas/Error'
           description: ''
         '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '429':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/recepcion/documento/{id}/aceptar/:
+    post:
+      operationId: recepcion_documento_aceptar_create
+      description: |-
+        Acepta la factura: envía lo que falte de 030 → 032 → 033, al tiempo.
+
+        ``{"persona": {...}}``, la que recibe, va en el 030 y en el 032. Los
+        envía uno tras otro en la misma petición y se salta los que ya están
+        registrados. Se detiene en el primero que no quede registrado.
+
+        200 con ``completa`` (los tres registrados), ``eventos`` (los enviados
+        en esta llamada) y ``detalle`` (dónde se detuvo, si no se completó).
+        Si uno sale rechazado o en error, responde 200 igual, con
+        ``completa: false``: ese evento sí se envió y va en ``eventos``.
+        400 si se detuvo sin enviar ninguno: la factura no admite eventos, ya
+        tiene reclamo, uno previo está pendiente o en error, venció el plazo...
+        el motivo lo dice. Puede tardar lo que tarde la DIAN en responder los
+        tres.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Un Cadena UUID que identifique este documento recibido.
+        required: true
+      tags:
+      - recepcion
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AceptacionRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AceptacionRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AceptacionRequest'
+        required: true
+      security:
+      - LlaveApi: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultadoAceptacion'
+          description: ''
+        '400':
           content:
             application/json:
               schema:
@@ -8173,6 +8357,110 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/recepcion/documento/{id}/desvincular-compra/:
+    post:
+      operationId: recepcion_documento_desvincular_compra_create
+      description: |-
+        Quita el registro de compra: el documento vuelve a quedar pendiente.
+
+        Deja ``registro_compra`` en ``false`` y borra ``referencia_externa``,
+        para cuando el integrador anuló la compra en su sistema. Si no estaba
+        registrado responde 200 sin cambiar nada. No envía nada a la DIAN.
+        Devuelve el documento.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Un Cadena UUID que identifique este documento recibido.
+        required: true
+      tags:
+      - recepcion
+      security:
+      - LlaveApi: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentoRecibido'
+          description: ''
+        '429':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/recepcion/documento/{id}/detalle/:
+    get:
+      operationId: recepcion_documento_detalle_retrieve
+      description: |-
+        El documento con sus eventos RADIAN y sus adjuntos, en una sola respuesta.
+
+        Son los mismos campos de ``GET {id}/``, más:
+
+        - ``eventos``: los de ``/api/recepcion/evento/?documento=<id>``, en el
+          orden en que se pidieron y en cualquier estado (también los
+          rechazados y los que quedaron en error).
+        - ``adjuntos``: los archivos del documento, uno por rol como máximo
+          (``xml``, ``xml_documento`` y ``pdf``), y los demás del correo del
+          que vino (rol ``otro``), que no son de ningún documento. ``rol``
+          dice cuál es cuál. Si el correo trajo varios documentos, todos
+          muestran los mismos ``otro``.
+
+        Solo metadatos: los archivos se bajan con
+        ``/api/recepcion/adjunto/{id}/descargar/`` y los XML del evento con
+        ``/api/recepcion/evento/{id}/xml/`` y ``respuesta/``.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Un Cadena UUID que identifique este documento recibido.
+        required: true
+      tags:
+      - recepcion
+      security:
+      - LlaveApi: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentoRecibidoDetalle'
+          description: ''
+        '429':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/recepcion/documento/{id}/evento/:
     post:
       operationId: recepcion_documento_evento_create
@@ -8181,8 +8469,11 @@ paths:
 
         ``{"codigo": "030"|"031"|"032"|"033"}``, con ``persona`` **obligatoria**
         en el 030 y el 032 (no se toma la del emisor) y ``concepto_reclamo``
-        en el 031. Responde 201 con el evento ``pendiente``: se envía en segundo
-        plano y su estado se consulta en ``/api/recepcion/evento/{id}/``.
+        en el 031. Lo envía en la misma petición y responde 201 con el evento
+        como quedó: ``registrado``, ``rechazado`` (el motivo en
+        ``respuesta_descripcion``) o ``error`` si la DIAN no respondió o falló
+        (se reenvía con ``/api/recepcion/evento/{id}/enviar/``). Puede tardar
+        lo que tarde la DIAN.
 
         400 si no cabe: no es una factura de venta, la DIAN no la tiene
         verificada como válida, ya tiene ese evento, falta el anterior
@@ -9010,6 +9301,16 @@ paths:
                 $ref: '#/components/schemas/Error'
 components:
   schemas:
+    AceptacionRequest:
+      type: object
+      description: La entrada de ``POST /api/recepcion/documento/{id}/aceptar/``.
+      properties:
+        persona:
+          allOf:
+          - $ref: '#/components/schemas/PersonaQueRecibeRequest'
+          description: 'Quien recibe: va en el 030 y en el 032.'
+      required:
+      - persona
     ActualizarEstadoNominaRespuesta:
       type: object
       properties:
@@ -11691,6 +11992,271 @@ components:
       - verificacion_descripcion
       - verificacion_estado
       - verificado_en
+    DocumentoRecibidoDetalle:
+      type: object
+      description: |-
+        Un documento recibido con sus eventos y sus adjuntos, en una sola
+        respuesta (``GET {id}/detalle/``).
+
+        Las listas no salen del modelo: las arma la vista, que es la que sabe qué
+        alcanza quien pide, y las pasa en el contexto (``eventos`` y ``adjuntos``).
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        emisor:
+          type: integer
+          readOnly: true
+        correo:
+          type: integer
+          readOnly: true
+        documento_tipo:
+          allOf:
+          - $ref: '#/components/schemas/DocumentoTipoEnum'
+          title: Código
+          description: |-
+            Discriminador interno que define la lógica de generación.
+
+            * `factura_venta` - Factura de venta
+            * `nota_credito` - Nota crédito
+            * `nota_debito` - Nota débito
+            * `documento_soporte` - Documento soporte
+            * `nota_ajuste` - Nota de ajuste al documento soporte
+            * `nomina` - Nómina electrónica
+            * `documento_equivalente_pos` - Documento equivalente P.O.S.
+            * `nota_ajuste_de_credito` - Nota de ajuste crédito al documento equivalente
+            * `nota_ajuste_de_debito` - Nota de ajuste débito al documento equivalente
+          readOnly: true
+        tipo_codigo_dian:
+          type: string
+          readOnly: true
+          title: Código DIAN del tipo
+          description: InvoiceTypeCode, CreditNoteTypeCode o DebitNoteTypeCode tal
+            como vino.
+        numero:
+          type: string
+          readOnly: true
+          title: Número
+          description: cbc:ID del documento.
+        cufe_cude:
+          type: string
+          readOnly: true
+          title: CUFE/CUDE
+          description: cbc:UUID del documento. CUFE en facturas, CUDE en notas.
+        fecha_emision:
+          type: string
+          format: date
+          readOnly: true
+          title: Fecha de emisión
+        hora_emision:
+          type: string
+          format: time
+          readOnly: true
+          nullable: true
+          title: Hora de emisión
+        proveedor_numero_identificacion:
+          type: string
+          readOnly: true
+          title: NIT del proveedor
+        proveedor_digito_verificacion:
+          type: string
+          readOnly: true
+          title: DV del proveedor
+        proveedor_razon_social:
+          type: string
+          readOnly: true
+          title: Razón social del proveedor
+        proveedor_tipo_identificacion:
+          type: string
+          readOnly: true
+          title: Tipo de identificación del proveedor
+          description: schemeName del CompanyID (31 = NIT, 13 = cédula).
+        proveedor_tipo_organizacion:
+          type: string
+          readOnly: true
+          title: Tipo de organización del proveedor
+          description: AdditionalAccountID (1 = jurídica, 2 = natural).
+        receptor_numero_identificacion:
+          type: string
+          readOnly: true
+          title: NIT del receptor
+        moneda:
+          type: string
+          title: Código
+          readOnly: true
+        forma_pago:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: -9223372036854775808
+          format: int64
+          readOnly: true
+          nullable: true
+          title: Forma de pago
+        forma_pago_nombre:
+          type: string
+          readOnly: true
+          nullable: true
+        valor_bruto:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,18}(?:\.\d{0,2})?$
+          readOnly: true
+          nullable: true
+          description: cbc:LineExtensionAmount.
+        total_impuestos:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,18}(?:\.\d{0,2})?$
+          readOnly: true
+          nullable: true
+          description: Suma de los cbc:TaxAmount de los cac:TaxTotal del documento.
+        total_a_pagar:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,18}(?:\.\d{0,2})?$
+          readOnly: true
+          nullable: true
+          description: cbc:PayableAmount.
+        validacion_codigo:
+          type: string
+          readOnly: true
+          title: Código de validación DIAN
+          description: ValidationResultCode del AttachedDocument (02 = validado).
+        fecha_validacion:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          title: Fecha de validación DIAN
+        ambiente:
+          readOnly: true
+          nullable: true
+          description: |-
+            ProfileExecutionID del XML. Vacío si no venía: se verifica en producción.
+
+            * `1` - Producción
+            * `2` - Habilitación
+          oneOf:
+          - $ref: '#/components/schemas/AmbienteEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        verificacion_estado:
+          allOf:
+          - $ref: '#/components/schemas/VerificacionEstadoEnum'
+          readOnly: true
+          title: Verificación DIAN
+        verificacion_codigo:
+          type: string
+          readOnly: true
+          title: Código de la verificación
+          description: StatusCode que respondió la DIAN.
+        verificacion_descripcion:
+          type: string
+          readOnly: true
+          title: Detalle de la verificación
+          description: StatusDescription y errores de la DIAN, o por qué no se pudo
+            consultar.
+        verificado_en:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        radian_estado:
+          allOf:
+          - $ref: '#/components/schemas/RadianEstadoEnum'
+          readOnly: true
+          title: Estado RADIAN
+          description: |-
+            El último evento registrado en RADIAN. El detalle está en rec_evento.
+
+            * `sin_eventos` - Sin eventos
+            * `acuse` - Acuse de recibo (030)
+            * `recibo` - Recibo del bien o servicio (032)
+            * `aceptada` - Aceptación expresa (033)
+            * `reclamada` - Reclamo (031)
+        estado_recepcion:
+          type: boolean
+          readOnly: true
+          title: Recepción terminada
+          description: 'True cuando el recibo terminó: factura a crédito con aceptación
+            (033) o reclamo (031) registrado, factura de contado aceptada por el emisor,
+            o documento descartado.'
+        estado_descartado:
+          type: boolean
+          readOnly: true
+          title: Descartado
+          description: 'True si el emisor lo descartó: queda intacto, sin más eventos
+            RADIAN.'
+        registro_compra:
+          type: boolean
+          readOnly: true
+          title: Registrado como compra
+          description: True cuando el software del integrador ya registró el documento
+            como compra.
+        referencia_externa:
+          type: string
+          readOnly: true
+          description: Código del documento en el software del integrador. Lo asigna
+            el registro de la compra; opcional y sin formato fijo.
+        tiene_xml_factura:
+          type: boolean
+          readOnly: true
+        tiene_pdf:
+          type: boolean
+          readOnly: true
+        creado_en:
+          type: string
+          format: date-time
+          readOnly: true
+        eventos:
+          type: array
+          items:
+            $ref: '#/components/schemas/Evento'
+          readOnly: true
+        adjuntos:
+          type: array
+          items:
+            $ref: '#/components/schemas/Adjunto'
+          readOnly: true
+      required:
+      - adjuntos
+      - ambiente
+      - correo
+      - creado_en
+      - cufe_cude
+      - documento_tipo
+      - emisor
+      - estado_descartado
+      - estado_recepcion
+      - eventos
+      - fecha_emision
+      - fecha_validacion
+      - forma_pago
+      - forma_pago_nombre
+      - hora_emision
+      - id
+      - moneda
+      - numero
+      - proveedor_digito_verificacion
+      - proveedor_numero_identificacion
+      - proveedor_razon_social
+      - proveedor_tipo_identificacion
+      - proveedor_tipo_organizacion
+      - radian_estado
+      - receptor_numero_identificacion
+      - referencia_externa
+      - registro_compra
+      - tiene_pdf
+      - tiene_xml_factura
+      - tipo_codigo_dian
+      - total_a_pagar
+      - total_impuestos
+      - validacion_codigo
+      - valor_bruto
+      - verificacion_codigo
+      - verificacion_descripcion
+      - verificacion_estado
+      - verificado_en
     DocumentoRecibidoResumen:
       type: object
       description: Lo que se muestra de cada documento dentro de su correo.
@@ -13525,6 +14091,44 @@ components:
           type: integer
       required:
       - emisor
+    MonitorEmitidosPorHora:
+      type: object
+      properties:
+        hora:
+          type: string
+          description: Inicio de la franja en hora local, `AAAA-MM-DDTHH:00`.
+        total:
+          type: integer
+      required:
+      - hora
+      - total
+    MonitorRespuesta:
+      type: object
+      properties:
+        documentos:
+          $ref: '#/components/schemas/ResumenMonitorRespuesta'
+        nominas:
+          $ref: '#/components/schemas/ResumenMonitorNominaRespuesta'
+        software_sin_set:
+          type: integer
+          description: Softwares con `set_pruebas_aceptado = false`.
+        emitidos_por_hora:
+          type: array
+          items:
+            $ref: '#/components/schemas/MonitorEmitidosPorHora'
+          description: Siempre 24 franjas de una hora, de la que empezó hace 23 horas
+            a la actual, en orden ascendente. Sin borradores.
+        ultimos_documentos:
+          type: array
+          items:
+            $ref: '#/components/schemas/DocumentoLista'
+          description: Los 10 documentos de producción más recientes.
+      required:
+      - documentos
+      - emitidos_por_hora
+      - nominas
+      - software_sin_set
+      - ultimos_documentos
     MotivoEnum:
       enum:
       - set_aceptado
@@ -16185,6 +16789,25 @@ components:
       required:
       - avisos
       - respuesta_validado
+    ResultadoAceptacion:
+      type: object
+      description: Lo que hizo ``aceptar/``.
+      properties:
+        completa:
+          type: boolean
+          description: 'La factura quedó aceptada: 030, 032 y 033 registrados.'
+        detalle:
+          type: string
+          description: Si no se completó, dónde se detuvo y por qué; vacío si se completó.
+        eventos:
+          type: array
+          items:
+            $ref: '#/components/schemas/Evento'
+          description: Los eventos enviados en esta llamada, en orden.
+      required:
+      - completa
+      - detalle
+      - eventos
     ResultadoCarga:
       type: object
       description: |-

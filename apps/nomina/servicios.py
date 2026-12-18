@@ -2,11 +2,33 @@
 from decimal import Decimal
 
 from django.db import transaction
+from django.db.models import Count, Q
 from django.utils import timezone
 
+from apps.documentos.models import DocumentoEstado
 from apps.nomina.models import Nomina, NominaConcepto
 
 CERO = Decimal("0")
+
+# Lo que cuentan `resumen-monitor/` y `GET /api/monitor/`.
+ESTADOS_MONITOR = (
+    DocumentoEstado.Nombre.BORRADOR, DocumentoEstado.Nombre.FIRMADO,
+    DocumentoEstado.Nombre.ENVIADO, DocumentoEstado.Nombre.RECHAZADO,
+)
+
+
+def conteos_monitor(qs):
+    """Un solo ``aggregate`` sobre ``qs``: cuántas nóminas hay en cada estado
+    de ``ESTADOS_MONITOR``.
+
+    Lo comparten `resumen-monitor/` y `GET /api/monitor/`, para que los dos
+    cuenten lo mismo. ``qs`` llega ya acotado; se le quitan el orden y las
+    precargas, que en un agregado sobran.
+    """
+    return qs.prefetch_related(None).order_by().aggregate(**{
+        nombre: Count("id", filter=Q(estado__nombre=nombre))
+        for nombre in ESTADOS_MONITOR
+    })
 
 # Lo que la nota hereda del documento que ajusta. Son las condiciones del
 # periodo y las partes: la nota de reemplazo repite **entero** el documento

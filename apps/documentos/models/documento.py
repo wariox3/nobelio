@@ -369,6 +369,19 @@ class Documento(ModeloUUID, ModeloConFechas):
                 fields=["emisor", "referencia_externa"],
                 name="doc_emisor_referencia",
             ),
+            # La gráfica por hora de `GET /api/monitor/` filtra por fecha y hora
+            # de emisión, y para el staff o una llave global lo hace **sin**
+            # emisor: ahí `doc_emisor_recientes` no sirve, porque empieza por
+            # `emisor`, y PostgreSQL recorrería la tabla entera en cada carga
+            # del tablero. Este cubre "hoy, y ayer desde tal hora" con un rango
+            # sobre el índice.
+            #
+            # Igual que el de arriba, se crea ahora que la tabla es pequeña:
+            # después, crearlo bloquearía las escrituras mientras se construye.
+            models.Index(
+                fields=["fecha_emision", "hora_emision"],
+                name="doc_fecha_hora_emision",
+            ),
         ]
         constraints = [
             models.UniqueConstraint(

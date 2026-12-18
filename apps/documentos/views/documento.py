@@ -2,7 +2,7 @@
 import requests
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Q
+from django.db.models import Count
 from django.http import FileResponse, HttpResponse
 from django.urls import reverse
 from drf_spectacular.types import OpenApiTypes
@@ -27,6 +27,7 @@ from apps.documentos.tareas import emitir_documento
 from apps.documentos.models import Documento, DocumentoEstado
 from apps.documentos.servicios import (
     ErrorNotificacion,
+    conteos_monitor,
     empaquetar_notificacion,
     enviar_notificacion,
     nombre_dian,
@@ -119,6 +120,21 @@ MENSAJE_RESPUESTA_SIN_200 = (
     "respuesta de validado; el detalle de cada aviso está en "
     "/api/emisores/webhook-aviso/?documento={documento}."
 )
+
+
+def para_listado(qs):
+    """Prepara ``qs`` para `DocumentoListaSerializer`.
+
+    `prefetch_related(None)` limpia las precargas del queryset base; se repone
+    la del adquiriente, que la lista sí serializa con sus responsabilidades. De
+    los errores solo va el conteo, anotado con un COUNT. Lo usan el listado y
+    `GET /api/monitor/` (sus `ultimos_documentos`); el orden lo pone cada uno.
+    """
+    return (
+        qs.prefetch_related(None)
+        .prefetch_related("adquiriente__responsabilidades")
+        .annotate(total_errores=Count("errores"))
+    )
 
 
 def mensaje_documento_duplicado(documento):
@@ -308,12 +324,8 @@ class DocumentoViewSet(
         # De los errores, en la lista solo va el conteo: se anota con un COUNT y
         # se deja de traer las filas, que son las que engordan la respuesta.
         if self.action == "list":
-            # `prefetch_related(None)` limpia los del queryset base; se repone el
-            # del adquiriente, que la lista sí serializa con sus responsabilidades.
             qs = (
-                qs.prefetch_related(None)
-                .prefetch_related("adquiriente__responsabilidades")
-                .annotate(total_errores=Count("errores"))
+                para_listado(qs)
                 # `annotate` con un agregado **descarta** el `Meta.ordering` del
                 # modelo —Django lo hace para no meter esos campos en el GROUP
                 # BY—, así que sin esto el listado paginado sale en el orden que
@@ -375,16 +387,7 @@ class DocumentoViewSet(
         aceptados que siguen sin `respuesta_validado`. Respeta el alcance y
         los filtros del listado (p. ej. ``?emisor=2``).
         """
-        Nombre = DocumentoEstado.Nombre
-        conteos = {
-            nombre: Count("id", filter=Q(estado__nombre=nombre))
-            for nombre in (Nombre.BORRADOR, Nombre.FIRMADO, Nombre.ENVIADO, Nombre.RECHAZADO)
-        }
-        conteos["aceptado_sin_respuesta_validado"] = Count(
-            "id", filter=Q(estado__nombre=Nombre.ACEPTADO, respuesta_validado=False),
-        )
-        qs = self.get_queryset().prefetch_related(None).order_by()
-        return Response(qs.aggregate(**conteos))
+        return Response(conteos_monitor(self.get_queryset()))
 
     @extend_schema(
         request=None,

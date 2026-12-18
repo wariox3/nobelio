@@ -454,6 +454,34 @@ curl -H "Authorization: Api-Key $API_KEY" \
   http://localhost:8000/api/documentos/documento/<id>/pdf/ -o factura.pdf
 ```
 
+### 7. Monitorear
+
+`GET /api/monitor/` trae en una sola respuesta lo que pinta un tablero de
+monitoreo, en vez de juntarlo de los dos `resumen-monitor/`, el listado de
+software y varias páginas del de documentos. Respeta el alcance como cualquier
+listado, y `?emisor=<id>` lo acota a un emisor.
+
+```bash
+curl -H "Authorization: Api-Key $API_KEY" http://localhost:8000/api/monitor/
+# → { "documentos": {"borrador": 0, "firmado": 0, "enviado": 0, "rechazado": 0,
+#                    "aceptado_sin_respuesta_validado": 0},
+#     "nominas":    {"borrador": 0, "firmado": 0, "enviado": 0, "rechazado": 0},
+#     "software_sin_set": 0,
+#     "emitidos_por_hora": [{"hora": "2026-12-17T10:00", "total": 0}, ...],
+#     "ultimos_documentos": [ ... ] }
+```
+
+- `documentos` y `nominas`: los mismos conteos que
+  `/api/documentos/documento/resumen-monitor/` y
+  `/api/nomina/nomina/resumen-monitor/` (salen de las mismas funciones).
+- `software_sin_set`: softwares con `set_pruebas_aceptado = false`.
+- `emitidos_por_hora`: siempre 24 franjas de una hora en la hora local del
+  servidor (`TIME_ZONE`), de la que empezó hace 23 horas a la actual, en orden
+  ascendente; las vacías van en 0. Cuenta por `fecha_emision` y `hora_emision`
+  y no incluye los borradores, cuya fecha es la de creación.
+- `ultimos_documentos`: los 10 documentos de producción (`ambiente = 1`) más
+  recientes, con la misma forma que el listado de documentos.
+
 ### Notas crédito/débito
 
 Mismo flujo cambiando `documento_tipo`: `nota_credito` y `nota_debito` requieren
@@ -542,6 +570,7 @@ nobelio/
 │   ├── emisores/            Emisor (OFE), cuenta, software, certificado, resolución
 │   ├── documentos/          Documento electrónico, detalles, impuestos, receptor, API
 │   ├── nomina/              Nómina electrónica: empleado, nómina, conceptos y API
+│   ├── monitor/             GET /api/monitor/: el tablero de monitoreo en una respuesta
 │   └── dian/                Núcleo DIAN:
 │       ├── identificadores.py   CUFE / CUDE / código de seguridad
 │       ├── ubl.py              Generación XML UBL 2.1 (factura, notas, soporte)

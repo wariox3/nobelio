@@ -107,6 +107,19 @@ def emisores_permitidos(request):
     ).distinct()
 
 
+def acotar_al_alcance(qs, request, campo_emisor="emisor"):
+    """``qs`` reducido a los emisores que alcanza el solicitante.
+
+    Es la regla de `AlcanceEmisorMixin`, suelta para las vistas que no son un
+    ``ViewSet`` de un solo modelo (p. ej. `GET /api/monitor/`, que lee de tres
+    apps).
+    """
+    permitidos = emisores_permitidos(request)
+    if permitidos is None:
+        return qs
+    return qs.filter(**{f"{campo_emisor}__in": permitidos})
+
+
 def puede_operar(request, emisor):
     """¿El solicitante alcanza a ``emisor``?"""
     permitidos = emisores_permitidos(request)
@@ -180,11 +193,7 @@ class AlcanceEmisorMixin:
     campo_emisor = "emisor"
 
     def get_queryset(self):
-        qs = super().get_queryset()
-        permitidos = emisores_permitidos(self.request)
-        if permitidos is None:
-            return qs
-        return qs.filter(**{f"{self.campo_emisor}__in": permitidos})
+        return acotar_al_alcance(super().get_queryset(), self.request, self.campo_emisor)
 
     def exigir_alcance_de(self, serializer):
         """Valida el emisor que trae el serializer (o el de la instancia).
