@@ -895,12 +895,36 @@ def consultar_segun_envio(documento, *, cliente=None, ambiente=None, **cred):
     ambiente 2 es un ZipKey—, que es lo mejor que se puede deducir.
     """
     ambiente = ambiente if ambiente is not None else documento.ambiente
-    if documento.envio:
-        es_zip = documento.envio == Documento.Envio.SET_PRUEBAS
-    else:
-        es_zip = ambiente == 2 and documento.track_id != documento.cufe_cude
-    consulta = consultar_estado_zip if es_zip else consultar_estado
+    consulta = consultar_estado_zip if _se_consulta_por_zip(documento, ambiente) else consultar_estado
     return consulta(documento, cliente=cliente, ambiente=ambiente, **cred)
+
+
+def _se_consulta_por_zip(documento, ambiente):
+    """Si el envío se consulta por su ZipKey (GetStatusZip) y no por el CUFE."""
+    if documento.envio:
+        return documento.envio == Documento.Envio.SET_PRUEBAS
+    return ambiente == 2 and documento.track_id != documento.cufe_cude
+
+
+# Lo que responde GetStatus cuando la DIAN no tiene ningún documento con ese
+# CUFE: "TrackId no existe en los registros de la DIAN.", con código 66.
+CODIGO_NO_EXISTE_EN_DIAN = "66"
+
+
+def _no_existe_en_dian(documento, respuesta) -> bool:
+    """La DIAN dice que no tiene el documento: el envío nunca se registró.
+
+    Solo cuenta en la consulta por CUFE. La del Set de Pruebas pregunta por un
+    ZipKey —una entrega, no el documento— y reenviar ahí gastaría cupo del set.
+    """
+    if _se_consulta_por_zip(documento, documento.ambiente):
+        return False
+    if respuesta.es_valido or respuesta.errores:
+        return False
+    return (
+        respuesta.codigo_estado == CODIGO_NO_EXISTE_EN_DIAN
+        or "no existe en los registros" in (respuesta.descripcion_estado or "").lower()
+    )
 
 
 # El único estado desde el que tiene sentido aplicar lo que diga la DIAN: se
@@ -997,7 +1021,11 @@ def emitir(documento):
     - `borrador`: se firma y se envía.
     - `firmado` —un intento anterior que no llegó a enviar—: solo se envía.
     - `enviado` —sin veredicto, como en el Set de Pruebas—: se consulta y se
-      aplica el resultado, sin reenviar.
+      aplica el resultado, sin reenviar. Salvo que la DIAN diga que el
+      documento no existe (``_no_existe_en_dian``): el envío nunca se
+      registró, y se reenvía **el mismo XML firmado**, con el mismo CUFE. Si
+      la DIAN sí lo tuviera, respondería "procesado anteriormente" (regla 90),
+      que ya se trata como aceptado; nunca sale un CUFE nuevo para el número.
     - `aceptado` y `rechazado`: ``ErrorEmision``. El rechazado no se reemite
       tal cual: antes se pasa a borrador con ``reiniciar``.
 
@@ -1010,7 +1038,18 @@ def emitir(documento):
         if estado in MENSAJES_NO_EMITIBLE:
             raise ErrorEmision(MENSAJES_NO_EMITIBLE[estado].format(numero=documento.numero))
         if estado == DocumentoEstado.Nombre.ENVIADO:
-            return documento, ACCION_CONSULTADO, actualizar_estado(documento)
+            respuesta = actualizar_estado(documento)
+            if not _no_existe_en_dian(documento, respuesta):
+                return documento, ACCION_CONSULTADO, respuesta
+            logger.warning("documento.reenvio_no_existe_en_dian %s", campos(
+                documento=documento.pk,
+                emisor=documento.emisor_id,
+                numero=documento.numero,
+                cufe=documento.cufe_cude,
+            ))
+            # Dentro del mismo bloqueo: si el envío falla por red, se deshace
+            # también lo guardado de la consulta y el documento sigue `enviado`.
+            return documento, ACCION_ENVIADO, enviar_a_dian(documento)
         if estado != DocumentoEstado.Nombre.FIRMADO:
             # Lo que no se puede firmar lo explica el propio servicio.
             generar_y_firmar(documento)

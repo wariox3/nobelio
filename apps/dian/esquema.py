@@ -46,9 +46,10 @@ def campos_emision():
     return {
         "accion": serializers.CharField(
             help_text=(
-                "Qué hizo esta llamada: `enviado` (firmó si hacía falta y envió) "
-                "o `consultado` (estaba enviado sin veredicto: consultó y aplicó "
-                "el resultado, sin reenviar)."
+                "Qué hizo esta llamada: `enviado` (firmó si hacía falta y envió; "
+                "también cuando estaba enviado y la DIAN dijo no tenerlo: reenvió "
+                "el mismo XML firmado) o `consultado` (estaba enviado sin "
+                "veredicto: consultó y aplicó el resultado, sin reenviar)."
             ),
         ),
         "track_id": campo_track_id(),

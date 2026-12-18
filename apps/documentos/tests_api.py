@@ -266,6 +266,68 @@ class DocumentoAPITests(APITestCase):
         self.assertEqual([llamada[0] for llamada in dian.llamadas], ["estado_zip"])
         self.assertEqual(segunda.data["cufe_cude"], primera.data["cufe_cude"])
 
+    NO_EXISTE = soap.RespuestaDian(
+        es_valido=False, codigo_estado="66",
+        descripcion_estado="TrackId no existe en los registros de la DIAN.",
+    )
+
+    def _enviado_sincrono_sin_veredicto(self):
+        """Un documento que salió por SendBillSync y se quedó en `enviado`."""
+        self.emisor.softwares.update(set_pruebas_aceptado=True)
+        primera = self._emitir(FakeCliente(soap.RespuestaDian()))
+        self.assertEqual(primera.data["estado"], DocumentoEstado.Nombre.ENVIADO, primera.data)
+        return primera.data["cufe_cude"]
+
+    def test_emitir_un_enviado_que_la_dian_no_tiene_reenvia_el_mismo_xml(self):
+        """"TrackId no existe": el envío nunca se registró; se reenvía con el mismo CUFE."""
+        cufe = self._enviado_sincrono_sin_veredicto()
+        dian = FakeCliente(self.NO_EXISTE)
+        aceptado = soap.RespuestaDian(es_valido=True, codigo_estado="00")
+        dian.enviar_factura_sincrono = lambda xml, nombre: (
+            dian.llamadas.append(("sincrono", nombre)) or aceptado
+        )
+
+        resp = self._emitir(dian)
+
+        self.assertEqual(resp.status_code, status.HTTP_200_OK, resp.data)
+        self.assertEqual(resp.data["estado"], DocumentoEstado.Nombre.ACEPTADO)
+        self.assertEqual(resp.data["accion"], "enviado")
+        self.assertEqual(resp.data["cufe_cude"], cufe)
+        self.assertEqual([llamada[0] for llamada in dian.llamadas], ["estado", "sincrono"])
+        self.assertEqual(dian.llamadas[0][1], cufe)
+
+    def test_si_el_reenvio_falla_el_documento_sigue_enviado(self):
+        self._enviado_sincrono_sin_veredicto()
+        dian = FakeCliente(self.NO_EXISTE)
+        dian.enviar_factura_sincrono = mock.Mock(side_effect=requests.ConnectionError("sin red"))
+
+        resp = self._emitir(dian)
+
+        self.assertEqual(resp.status_code, status.HTTP_502_BAD_GATEWAY, resp.data)
+        self.documento.refresh_from_db()
+        self.assertEqual(self.documento.estado.nombre, DocumentoEstado.Nombre.ENVIADO)
+
+    def test_enviado_sin_veredicto_que_la_dian_si_tiene_no_se_reenvia(self):
+        self._enviado_sincrono_sin_veredicto()
+        dian = FakeCliente(soap.RespuestaDian(codigo_estado="98", descripcion_estado="En proceso"))
+
+        resp = self._emitir(dian)
+
+        self.assertEqual(resp.data["accion"], "consultado")
+        self.assertEqual(resp.data["estado"], DocumentoEstado.Nombre.ENVIADO)
+        self.assertEqual([llamada[0] for llamada in dian.llamadas], ["estado"])
+
+    def test_el_set_de_pruebas_no_se_reenvia_aunque_el_zip_no_exista(self):
+        """El ZipKey es una entrega, no el documento; reenviar gastaría cupo del set."""
+        self._emitir(FakeCliente(soap.RespuestaDian(track_id="zip-1")))
+        dian = FakeCliente(self.NO_EXISTE)
+
+        resp = self._emitir(dian)
+
+        self.assertEqual(resp.data["accion"], "consultado")
+        self.assertEqual(resp.data["estado"], DocumentoEstado.Nombre.ENVIADO)
+        self.assertEqual([llamada[0] for llamada in dian.llamadas], ["estado_zip"])
+
     def test_consultar_no_cambia_el_documento(self):
         """Solo lectura, también sobre un enviado: aplicar es de `emitir/`."""
         self._emitir(FakeCliente(soap.RespuestaDian(track_id="zip-1")))

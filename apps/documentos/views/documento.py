@@ -415,7 +415,9 @@ class DocumentoViewSet(
         - `enviado` —se envió sin veredicto, como en el Set de Pruebas—: **se
           consulta y se aplica** el resultado, sin reenviar. Por eso no hay
           `actualizar-estado/`: el ERP llama a `emitir/` hasta que el estado sea
-          final.
+          final. Si la DIAN responde que no tiene el documento ("TrackId no
+          existe"), el envío nunca se registró: se reenvía el mismo XML
+          firmado, con el mismo CUFE, y `accion` sale `enviado`.
         - `aceptado` y `rechazado` responden 400. El rechazado no se reemite tal
           cual: su detalle se lee con `consultar/`, y se pasa a borrador con
           `reiniciar/` o se borra y se crea corregido.
