@@ -1,11 +1,14 @@
 """API de los correos recibidos en el buzón de recepción."""
 import logging
 
+from botocore.exceptions import ClientError
 from django.db.models import Prefetch
+from django.http import HttpResponse
+from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import filters, mixins, serializers as drf_serializers, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import APIException
+from rest_framework.exceptions import APIException, NotFound
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -155,6 +158,36 @@ class CorreoViewSet(
             raw_key=correo.raw_key, por=request.user,
         ))
         return Response({"correo": int(pk), "documentos": documentos, "archivos": archivos})
+
+    @extend_schema(responses={
+        (200, "message/rfc822"): OpenApiTypes.BINARY,
+        404: ErrorSerializer, 502: ErrorSerializer, 503: ErrorSerializer,
+    })
+    @action(detail=True, methods=["get"], url_path="mime")
+    def mime(self, request, pk=None):
+        """El correo original tal como llegó (``.eml``), bajado de R2.
+
+        Con el mismo alcance que el resto de la vista. Una carga manual no
+        tiene MIME: 404, igual que un correo cuyo MIME ya no está en R2. Sin
+        las variables ``R2_*``, 503; si R2 falla, 502.
+        """
+        correo = self.get_object()
+        if not correo.raw_key:
+            raise NotFound("Este registro no tiene correo original: es una carga manual.")
+        try:
+            contenido = r2.descargar_mime(correo.raw_key)
+        except r2.R2NoConfigurado:
+            logger.error("recepcion.r2_no_configurado R2_* no está configurado")
+            raise R2NoDisponible(
+                "No se puede descargar el correo: el almacenamiento R2 no está configurado."
+            )
+        except ClientError as error:
+            if error.response.get("Error", {}).get("Code", "") in ("NoSuchKey", "404"):
+                raise NotFound("El correo original ya no está en R2.")
+            raise
+        respuesta = HttpResponse(contenido, content_type="message/rfc822")
+        respuesta["Content-Disposition"] = f'attachment; filename="correo-{correo.pk}.eml"'
+        return respuesta
 
     @extend_schema(responses=serializers.AdjuntoSerializer(many=True))
     @action(detail=True, methods=["get"], url_path="adjuntos", pagination_class=None)

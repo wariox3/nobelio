@@ -1,9 +1,10 @@
 """La API de consulta de los correos recibidos."""
+import io
 from datetime import datetime, timedelta
 from unittest import mock
 from zoneinfo import ZoneInfo
 
-from botocore.exceptions import EndpointConnectionError
+from botocore.exceptions import ClientError, EndpointConnectionError
 from django.contrib.auth import get_user_model
 from django.test import override_settings
 from django.utils import timezone
@@ -195,6 +196,62 @@ R2_CONFIGURADO = dict(
     R2_HABILITADO=True, R2_BUCKET="nobelio-inbound-raw",
     R2_ACCOUNT_ID="cuenta", R2_ACCESS_KEY_ID="id", R2_SECRET_ACCESS_KEY="secreto",
 )
+
+
+@override_settings(**R2_CONFIGURADO)
+class DescargarMimeTests(CorreosBase):
+    """``GET <id>/mime/``: el ``.eml`` original, desde R2."""
+
+    def setUp(self):
+        super().setUp()
+        parche = mock.patch("apps.recepcion.r2._cliente")
+        self.r2 = parche.start()()
+        self.addCleanup(parche.stop)
+        self.r2.get_object.return_value = {"Body": io.BytesIO(b"From: a@b.co\r\n\r\nHola")}
+
+    def descargar(self, correo):
+        return self.client.get(f"{URL}{correo.pk}/mime/")
+
+    def test_descarga_el_eml(self):
+        respuesta = self.descargar(self.primero)
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta["Content-Type"], "message/rfc822")
+        self.assertEqual(
+            respuesta["Content-Disposition"],
+            f'attachment; filename="correo-{self.primero.pk}.eml"',
+        )
+        self.assertEqual(respuesta.content, b"From: a@b.co\r\n\r\nHola")
+        self.r2.get_object.assert_called_once_with(
+            Bucket="nobelio-inbound-raw", Key="2026-10-02/1.eml",
+        )
+
+    def test_no_alcanza_el_correo_de_un_emisor_ajeno(self):
+        self.assertEqual(self.descargar(self.ajeno).status_code, 404)
+        self.r2.get_object.assert_not_called()
+
+    def test_una_carga_no_tiene_mime(self):
+        self.primero.raw_key = ""
+        self.primero.save(update_fields=["raw_key"])
+
+        self.assertEqual(self.descargar(self.primero).status_code, 404)
+        self.r2.get_object.assert_not_called()
+
+    def test_si_ya_no_esta_en_r2_es_404(self):
+        self.r2.get_object.side_effect = ClientError(
+            {"Error": {"Code": "NoSuchKey"}}, "GetObject",
+        )
+
+        self.assertEqual(self.descargar(self.primero).status_code, 404)
+
+    def test_si_r2_falla_es_502(self):
+        self.r2.get_object.side_effect = EndpointConnectionError(endpoint_url="r2")
+
+        self.assertEqual(self.descargar(self.primero).status_code, 502)
+
+    @override_settings(R2_HABILITADO=False)
+    def test_sin_r2_configurado_es_503(self):
+        self.assertEqual(self.descargar(self.primero).status_code, 503)
 
 
 @override_settings(**R2_CONFIGURADO)

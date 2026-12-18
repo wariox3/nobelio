@@ -79,6 +79,10 @@ ver con la autenticación de la API (`docs/autenticacion.md`).
   - Pagina igual que los documentos: 25 por defecto, `?page_size=` hasta 100,
     y el orden siempre desempata por `id`.
   - Expone `raw_key` (la clave del MIME en R2) pero no `sha256`. Tests en `apps/recepcion/tests_api.py`.
+  - `GET /api/recepcion/correo/<id>/mime/` descarga el correo original
+    (`correo-<id>.eml`, `message/rfc822`) desde R2, con el mismo alcance que el
+    listado. Una carga manual no tiene MIME (404), y un MIME que ya no está en
+    R2 también da 404; sin `R2_*`, 503, y si R2 falla, 502.
   - `DELETE /api/recepcion/correo/<id>/` elimina un correo **sin emisor** (el de
     una empresa que no está ni va a estar en la plataforma): la fila, sus
     adjuntos en B2 y su MIME en R2 (`apps/recepcion/r2.py`), o nada. Un correo con emisor
