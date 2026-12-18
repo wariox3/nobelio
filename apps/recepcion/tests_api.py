@@ -138,6 +138,25 @@ class CorreoApiTests(CorreosBase):
 
         self.assertEqual(self.ids(respuesta), {self.segundo.pk})
 
+    def test_filtra_por_destinatario_del_sobre(self):
+        respuesta = self.client.get(URL, {"envelope_to": "900000002@RECEPCION"})
+
+        self.assertEqual(self.ids(respuesta), {self.segundo.pk})
+
+    def test_el_filtro_por_destinatario_no_amplia_el_alcance(self):
+        # 900000003 es el buzón del emisor ajeno: no se ve aunque coincida.
+        respuesta = self.client.get(URL, {"envelope_to": "900000003"})
+
+        self.assertEqual(self.ids(respuesta), set())
+
+    def test_la_lista_muestra_el_destinatario(self):
+        respuesta = self.client.get(URL, {"envelope_to": "900000001"})
+
+        self.assertEqual(
+            [fila["envelope_to"] for fila in respuesta.json()["results"]],
+            ["900000001@recepcion.rededoc.co"],
+        )
+
     def test_filtra_por_fecha_en_hora_de_colombia(self):
         # 23:30 del 1 en Bogotá ya es el 2 en UTC: tiene que contar como el 1.
         self.assertEqual(

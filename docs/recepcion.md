@@ -71,6 +71,8 @@ ver con la autenticación de la API (`docs/autenticacion.md`).
   de solo lectura y acotada con `AlcanceEmisorMixin`: cada usuario ve los
   correos de sus emisores, y el staff todos, incluidos los que no tienen emisor.
   - Filtros: `?emisor=<id>`, `?estado=<estado>`, `?origen=correo|carga`,
+    `?envelope_to=<texto>` (el destinatario del sobre contiene el texto, sin
+    distinguir mayúsculas),
     `?desde=AAAA-MM-DD` y `?hasta=AAAA-MM-DD` (sobre `recibido_en`, en hora de
     Colombia, inclusive).
   - `?search=` en remitente, asunto y Message-ID; `?ordering=recibido_en|estado`.

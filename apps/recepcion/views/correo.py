@@ -51,7 +51,8 @@ class CorreoViewSet(
     ``POST /api/recepcion/documento/cargar/``.
 
     Filtros: ``?emisor=<id>``, ``?estado=pendiente|procesado|...``,
-    ``?origen=correo|carga`` y
+    ``?origen=correo|carga``, ``?envelope_to=<texto>`` (el destinatario lo
+    contiene, sin distinguir mayúsculas) y
     ``?desde=AAAA-MM-DD`` / ``?hasta=AAAA-MM-DD`` sobre ``recibido_en``, ambos
     inclusive. ``?search=`` busca en remitente, asunto y Message-ID, y
     ``?ordering=`` ordena por ``recibido_en`` o ``estado``. Pagina de 25 en
@@ -91,6 +92,8 @@ class CorreoViewSet(
             qs = qs.filter(estado=estado)
         if origen := params.get("origen"):
             qs = qs.filter(origen=origen)
+        if envelope_to := params.get("envelope_to", "").strip():
+            qs = qs.filter(envelope_to__icontains=envelope_to)
         if desde := fecha_de_query(params, "desde"):
             qs = qs.filter(recibido_en__date__gte=desde)
         if hasta := fecha_de_query(params, "hasta"):
