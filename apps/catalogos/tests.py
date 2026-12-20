@@ -1,5 +1,6 @@
 """Pruebas del parser de listas de valores DIAN (Genericode)."""
 from datetime import date
+from decimal import Decimal
 from io import StringIO
 from unittest import mock
 
@@ -63,6 +64,16 @@ def _codigos_postales():
         fila["code"]: fila.get("codigo_postal", "")
         for fila in gc.cargar("Municipio").filas
     }
+
+
+class TarifasDeTributoTests(SimpleTestCase):
+    """`Tributo.TARIFAS` está escrito a mano: tiene que coincidir con los .gc."""
+
+    def test_coinciden_con_las_listas_de_la_dian(self):
+        for codigo, lista in (("01", "TarifaImpuestoIVA"), ("04", "TarifaImpuestoINC")):
+            with self.subTest(lista=lista):
+                del_gc = {Decimal(c) for c in gc.cargar(lista).codigos()}
+                self.assertEqual(set(models.Tributo.TARIFAS[codigo]), del_gc)
 
 
 class CodigoPostalDeMunicipiosTests(SimpleTestCase):

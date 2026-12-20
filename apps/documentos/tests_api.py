@@ -53,6 +53,7 @@ from apps.documentos.serializers.documento import (
     mensaje_descuentos_mayores_que_el_bruto,
     mensaje_lineas_repetidas,
     mensaje_retencion_no_admitida,
+    mensaje_tarifa_no_admitida,
     MENSAJE_RESOLUCION_AMBIGUA,
     MENSAJE_RESOLUCION_NO_ENCONTRADA,
     mensaje_consecutivo_fuera_de_rango,
@@ -1220,6 +1221,56 @@ class DocumentoAPITests(APITestCase):
         resp = self._crear_con(payload)
         self.assertEqual(resp.status_code, status.HTTP_201_CREATED, resp.data)
         self.assertEqual(resp.data["total_a_pagar"], "1880.00")
+
+    # --- Tarifas: las de la lista de la DIAN ---------------------------------
+
+    def test_un_iva_con_tarifa_fuera_de_lista_no_se_crea(self):
+        """El 8 % es del INC: con IVA no existe, aunque la aritmética cuadre."""
+        payload = self._payload_documento()
+        payload["detalles"][0]["impuestos"][0].update({"tarifa": "8.00", "valor": "160.00"})
+
+        resp = self._crear_con(payload)
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST, resp.data)
+        self.assertEqual(errores_por_campo(resp), {
+            "detalles[0].impuestos[0].tarifa": [
+                mensaje_tarifa_no_admitida(self.cat["iva"], Decimal("8.00"))
+            ],
+        })
+        self.assertIn("0, 5, 16, 19", errores_por_campo(resp)[
+            "detalles[0].impuestos[0].tarifa"][0])
+
+    def test_un_inc_con_tarifa_fuera_de_lista_no_se_crea(self):
+        inc, _ = Tributo.objects.get_or_create(codigo="04", defaults={"id": 4, "nombre": "INC"})
+        payload = self._payload_documento()
+        payload["detalles"][0]["impuestos"].append(
+            {"tributo": inc.id, "base_gravable": "2000.00", "tarifa": "19.00", "valor": "380.00"}
+        )
+
+        resp = self._crear_con(payload)
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST, resp.data)
+        self.assertEqual(set(errores_por_campo(resp)), {"detalles[0].impuestos[1].tarifa"})
+
+    def test_las_tarifas_de_la_lista_si_se_admiten(self):
+        inc, _ = Tributo.objects.get_or_create(codigo="04", defaults={"id": 4, "nombre": "INC"})
+        iva = self.cat["iva"]
+        for tributo, tarifas in ((iva, ("0", "5.00", "16", "19.0000")), (inc, ("2", "4", "8.00", "16"))):
+            for tarifa in tarifas:
+                with self.subTest(tributo=tributo.codigo, tarifa=tarifa):
+                    attrs = {"detalles": [{"impuestos": [
+                        {"tributo": tributo, "tarifa": Decimal(tarifa)},
+                    ]}]}
+                    # No lanza.
+                    DocumentoCrearSerializer()._validar_tarifas(attrs)
+
+    def test_los_tributos_sin_lista_no_se_comprueban(self):
+        """Las retenciones no tienen lista cerrada de tarifas."""
+        retefuente, _ = Tributo.objects.get_or_create(
+            codigo="06", defaults={"id": 6, "nombre": "ReteFuente"},
+        )
+        attrs = {"detalles": [{"impuestos": [
+            {"tributo": retefuente, "tarifa": Decimal("3.5")},
+        ]}]}
+        DocumentoCrearSerializer()._validar_tarifas(attrs)
 
     # --- Retenciones: solo en el documento soporte --------------------------
 

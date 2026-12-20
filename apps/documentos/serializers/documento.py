@@ -110,6 +110,17 @@ def mensaje_retencion_no_admitida(tipo, tributo):
     )
 
 
+def mensaje_tarifa_no_admitida(tributo, tarifa):
+    """Mensaje para una tarifa que no está en la lista de la DIAN del tributo."""
+    admitidas = ", ".join(
+        f"{t.normalize():f}" for t in sorted(tributo.TARIFAS[tributo.codigo])
+    )
+    return (
+        f"La tarifa {tarifa.normalize():f} % no existe para {tributo.nombre} "
+        f"({tributo.codigo}); las de la DIAN son: {admitidas}."
+    )
+
+
 def mensaje_lineas_repetidas(repetidos):
     """Mensaje para un documento con números de línea repetidos."""
     return (
@@ -681,6 +692,7 @@ class DocumentoCrearSerializer(EstructuraEstricta, serializers.ModelSerializer):
         self._validar_fecha_compra(attrs, tipo)
         self._validar_tipo_operacion(attrs, tipo)
         self._validar_retenciones(attrs, tipo)
+        self._validar_tarifas(attrs)
         self._validar_descuentos_globales(attrs)
 
         resolucion = attrs.get("resolucion") or getattr(self.instance, "resolucion", None)
@@ -850,6 +862,33 @@ class DocumentoCrearSerializer(EstructuraEstricta, serializers.ModelSerializer):
                 if imp["tributo"].es_retencion else {}
                 for imp in detalle.get("impuestos") or []
             ]
+            errores.append({"impuestos": impuestos} if any(impuestos) else {})
+        if any(errores):
+            raise serializers.ValidationError({"detalles": errores})
+
+    def _validar_tarifas(self, attrs):
+        """La tarifa del IVA y del INC tiene que ser una de las de la DIAN.
+
+        Las listas son ``Tributo.TARIFAS``. En factura la DIAN rechaza una
+        tarifa fuera de lista; en el documento soporte solo la notifica (NSAX14,
+        NSAS14), pero se rechaza igual en todos los tipos: un IVA al 8 % no es
+        una tarifa rara sino un dato equivocado. El 2026-12-18 dos notas de
+        ajuste salieron con IVA al 8 % —la tarifa general del INC— en un
+        arrendamiento, y ese IVA de más las dejó por encima del documento
+        soporte que corregían (VLR02).
+
+        El error se cuelga de la tarifa exacta (``detalles[0].impuestos[1].tarifa``),
+        como en ``_validar_retenciones``.
+        """
+        errores = []
+        for detalle in attrs.get("detalles") or []:
+            impuestos = []
+            for imp in detalle.get("impuestos") or []:
+                tributo, tarifa = imp.get("tributo"), imp.get("tarifa")
+                if tributo is None or tarifa is None or tributo.admite_tarifa(tarifa):
+                    impuestos.append({})
+                else:
+                    impuestos.append({"tarifa": mensaje_tarifa_no_admitida(tributo, tarifa)})
             errores.append({"impuestos": impuestos} if any(impuestos) else {})
         if any(errores):
             raise serializers.ValidationError({"detalles": errores})
