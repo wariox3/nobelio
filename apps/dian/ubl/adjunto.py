@@ -16,7 +16,6 @@ from apps.dian.ubl.base import *  # noqa: F401,F403  (constantes y perfiles)
 from apps.dian.ubl.base import (  # los ayudantes privados no vienen en el `*`
     ConstructorUBL,
     _cantidad,
-    _nsmap,
     _q,
     _sub,
     _valor,
@@ -77,7 +76,13 @@ class ConstructorAttachedDocument(ConstructorUBL):
 
     def construir(self) -> etree._Element:
         raiz_ns = NS_RAIZ_ADJUNTO
-        raiz = etree.Element(etree.QName(raiz_ns, self.nombre_raiz), nsmap=_nsmap(raiz_ns))
+        # El `xmlns` por defecto va de primero, y no al final como lo deja
+        # `_nsmap`: para XML da igual, pero hay receptores que buscan el texto
+        # `<AttachedDocument xmlns=`. Solo aquí: la raíz de los documentos que
+        # valida la DIAN no se toca.
+        raiz = etree.Element(
+            etree.QName(raiz_ns, self.nombre_raiz), nsmap={None: raiz_ns, **NS},
+        )
         raiz.set(
             _q("xsi", "schemaLocation"),
             f"{raiz_ns} http://docs.oasis-open.org/ubl/os-UBL-2.1/xsd/maindoc/"

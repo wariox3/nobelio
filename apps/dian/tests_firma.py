@@ -174,6 +174,10 @@ class FirmaXAdESTests(TestCase):
 
         self.assertEqual(firmado.count(b"<cbc:Description><![CDATA[<?xml"), 2)
         self.assertNotIn(b"&lt;", firmado)
+        # También los hay que buscan el `xmlns` por defecto de primero.
+        self.assertIn(
+            f'<AttachedDocument xmlns="{ubl.NS_RAIZ_ADJUNTO}" xmlns:cac='.encode(), firmado,
+        )
         raiz = etree.fromstring(firmado)
         textos = [n.text for n in raiz.iter(f"{{{ubl.NS['cbc']}}}Description")]
         self.assertEqual(textos, [factura.decode(), acuse.decode()])
