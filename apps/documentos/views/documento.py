@@ -669,13 +669,16 @@ class DocumentoViewSet(
         """Arma lo que se le entrega al adquiriente y lo deja listo para enviar.
 
         ``POST /api/documentos/documento/{id}/notificar/`` en multipart, con
-        ``correo``, ``pdf`` y ``adjuntos`` opcionales (hasta 10 MB entre los
-        archivos). El resultado es siempre un zip, y dentro va siempre el
+        ``correo``, ``enlace_documento``, ``pdf`` y ``adjuntos`` opcionales
+        (hasta 10 MB entre los archivos). El resultado es siempre un zip, y dentro va siempre el
         AttachedDocument —el documento firmado y el acuse de la DIAN juntos—.
 
         Si viene ``correo``, reemplaza el del adquiriente del documento y el
         envío va ahí; si no, va al que ya tenía. El cambio se guarda aunque la
         pasarela falle, para que el reintento lo use.
+
+        Si viene ``enlace_documento``, el correo lleva un botón «Ver documento»
+        hacia esa URL. No se guarda: cada envío manda el suyo.
 
         Con ``?descargar=1`` **no envía** ni guarda el correo: devuelve el zip
         para revisarlo. Es la forma de ver qué se le va a mandar al cliente sin
@@ -705,6 +708,7 @@ class DocumentoViewSet(
         try:
             paquete, respuesta_zinc = enviar_notificacion(
                 documento, pdf=pdf, adjuntos=adjuntos, correo=correo,
+                enlace_documento=entrada.validated_data.get("enlace_documento"),
             )
         except ErrorNotificacion as exc:
             raise ErrorSolicitud(str(exc))

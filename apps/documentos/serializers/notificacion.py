@@ -1,7 +1,8 @@
-"""Serializer de la notificación al adquiriente: correo, PDF y adjuntos opcionales."""
+"""Serializer de la notificación al adquiriente: correo, enlace, PDF y adjuntos opcionales."""
 from rest_framework import serializers
 
 from apps.documentos.servicios import TAMANO_MAXIMO_ADJUNTOS
+from apps.emisores.models.webhook import validar_url_web
 from apps.utilidades.correos import normalizar_correos, validar_correos
 
 
@@ -28,6 +29,14 @@ class NotificacionSerializer(serializers.Serializer):
     correo = serializers.CharField(
         required=False, allow_blank=True, max_length=500,
         validators=[validar_correos],
+    )
+    # A dónde lleva el botón «Ver documento» del correo; sin él, no hay botón.
+    # No se guarda. `CharField` con este validador y no `URLField`, que admite
+    # ftp. El tope es amplio porque las URLs firmadas son largas.
+    enlace_documento = serializers.CharField(
+        required=False, allow_blank=True, max_length=2000,
+        validators=[validar_url_web],
+        help_text="URL http(s) que el correo muestra como botón «Ver documento».",
     )
     pdf = serializers.FileField(required=False)
     adjuntos = serializers.ListField(

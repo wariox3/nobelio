@@ -248,8 +248,11 @@ def _moneda(valor):
     return f"{valor:,.2f}".translate(str.maketrans(",.", ".,"))
 
 
-def cuerpo_html(documento, paquete):
-    """Renderiza el HTML del correo. La plantilla se edita sin tocar código."""
+def cuerpo_html(documento, paquete, *, enlace_documento=None):
+    """Renderiza el HTML del correo. La plantilla se edita sin tocar código.
+
+    Con ``enlace_documento`` pinta el botón «Ver documento»; sin él, no sale.
+    """
     return render_to_string(PLANTILLA_CORREO, {
         "documento": documento,
         # Formateado aquí y no en la plantilla: `floatformat` sigue la
@@ -260,11 +263,12 @@ def cuerpo_html(documento, paquete):
         "adquiriente": documento.adquiriente,
         "tipo_documento": documento.documento_tipo.nombre,
         "paquete": paquete,
+        "enlace_documento": enlace_documento,
         "lleva_pdf": any(n.endswith(".pdf") for n in paquete.archivos),
     })
 
 
-def payload_zinc(documento, paquete, *, asunto=None, html=None):
+def payload_zinc(documento, paquete, *, asunto=None, html=None, enlace_documento=None):
     """Arma el cuerpo que espera Zinc en ``/api/correo/html``.
 
     Aislado a propósito: el contrato lo define Zinc, así que si cambian los
@@ -275,7 +279,9 @@ def payload_zinc(documento, paquete, *, asunto=None, html=None):
     datos = {
         "correo": unir_correos(_destinatarios(paquete)),
         "asunto": asunto if asunto is not None else asunto_notificacion(documento),
-        "contenido": html if html is not None else cuerpo_html(documento, paquete),
+        "contenido": html if html is not None else cuerpo_html(
+            documento, paquete, enlace_documento=enlace_documento,
+        ),
         "nombreRemitente": getattr(
             settings, "ZINC_NOMBRE_REMITENTE", NOMBRE_REMITENTE
         ),
@@ -325,13 +331,17 @@ def _registrar(documento, paquete, estado, *, codigo_envio="", error=""):
     )
 
 
-def enviar_notificacion(documento, *, pdf=None, adjuntos=(), correo=None, zinc=None):
+def enviar_notificacion(
+    documento, *, pdf=None, adjuntos=(), correo=None, enlace_documento=None, zinc=None,
+):
     """Arma el paquete, lo envía por correo y marca el documento como notificado.
 
     Con ``correo``, primero lo deja como el del adquiriente y envía ahí. Se
     guarda aunque el envío falle: es el dato bueno, y el reintento lo usa.
     Si el paquete no se puede armar —documento sin firmar o sin aceptar— no
     se guarda nada.
+
+    ``enlace_documento`` solo se pinta en el correo; no se guarda.
 
     La marca va **después** del envío y solo si Zinc lo dio por bueno: si algo
     falla, el documento sigue sin notificar y se puede reintentar. El cliente se
@@ -348,7 +358,9 @@ def enviar_notificacion(documento, *, pdf=None, adjuntos=(), correo=None, zinc=N
     actualizar_correo(documento, correo)
     cliente = zinc or Zinc()
     try:
-        respuesta = cliente.correo_html(payload_zinc(documento, paquete))
+        respuesta = cliente.correo_html(
+            payload_zinc(documento, paquete, enlace_documento=enlace_documento)
+        )
     except ZincNoDisponible as exc:
         _registrar(documento, paquete, DocumentoNotificacion.Estado.FALLIDO, error=str(exc))
         raise

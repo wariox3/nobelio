@@ -204,6 +204,32 @@ class CorreoTests(TestCase):
         self.assertEqual(self._correo(), "viejo@cliente.co")
 
 
+class EnlaceDocumentoTests(TestCase):
+    """El `enlace_documento` opcional: el botón «Ver documento» del correo."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.documento = crear_documento_factura()["documento"]
+
+    def _contenido(self, **kwargs):
+        zinc = mock.Mock()
+        zinc.correo_html.return_value = {"error": False, "codigoEnvio": 1}
+        with mock.patch(EMPAQUETAR, return_value=_paquete()):
+            enviar_notificacion(self.documento, zinc=zinc, **kwargs)
+        return zinc.correo_html.call_args.args[0]["contenido"]
+
+    def test_con_enlace_el_correo_lleva_el_boton(self):
+        contenido = self._contenido(enlace_documento="https://erp.co/d/1?a=1&b=2")
+
+        self.assertIn('href="https://erp.co/d/1?a=1&amp;b=2"', contenido)
+        self.assertIn("Ver documento", contenido)
+
+    def test_sin_enlace_o_vacio_no_hay_boton(self):
+        for enlace in (None, ""):
+            with self.subTest(enlace=enlace):
+                self.assertNotIn("Ver documento", self._contenido(enlace_documento=enlace))
+
+
 class NotificarCorreoAPITests(APITestCase):
     ENVIAR = "apps.documentos.views.documento.enviar_notificacion"
 
@@ -237,6 +263,22 @@ class NotificarCorreoAPITests(APITestCase):
         self.assertEqual(resp.status_code, 400)
         self.assertIn("correo", errores_por_campo(resp))
         enviar.assert_not_called()
+
+    def test_pasa_el_enlace_al_envio(self):
+        with mock.patch(self.ENVIAR, return_value=(_paquete(), {"codigoEnvio": 1})) as enviar:
+            resp = self._notificar({"enlace_documento": "https://erp.co/d/1"})
+
+        self.assertEqual(resp.status_code, 200, resp.data)
+        self.assertEqual(enviar.call_args.kwargs["enlace_documento"], "https://erp.co/d/1")
+
+    def test_un_enlace_que_no_es_web_es_400_y_no_envia(self):
+        for enlace in ("no-es-url", "javascript:alert(1)", "ftp://erp.co/d/1"):
+            with self.subTest(enlace=enlace), mock.patch(self.ENVIAR) as enviar:
+                resp = self._notificar({"enlace_documento": enlace})
+
+                self.assertEqual(resp.status_code, 400)
+                self.assertIn("enlace_documento", errores_por_campo(resp))
+                enviar.assert_not_called()
 
     def test_descargar_no_guarda_el_correo(self):
         with mock.patch(

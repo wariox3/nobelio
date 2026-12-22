@@ -81,6 +81,26 @@ que aquí parezca anticuado es lo único que se ve igual en todas partes.
           </td>
         </tr>
 
+        {# Enlace al documento, solo si vino en la petición. #}
+        {# El color va en la celda: Outlook no respeta el relleno de un enlace. #}
+        {% if enlace_documento %}
+        <tr>
+          <td align="center" style="padding: 22px 28px 0 28px;">
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+              <tr>
+                <td align="center" bgcolor="#1f6feb"
+                    style="background-color: #1f6feb; border-radius: 5px; padding: 12px 28px;">
+                  <a href="{{ enlace_documento }}" target="_blank" rel="noopener"
+                     style="font-size: 14px; font-weight: 600; color: #ffffff; text-decoration: none;">
+                    Ver documento
+                  </a>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+        {% endif %}
+
         {# Adjunto. #}
         <tr>
           <td style="padding: 22px 28px 4px 28px;">
