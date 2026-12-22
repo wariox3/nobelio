@@ -99,7 +99,11 @@ class FirmadorXAdES:
 
     def firmar(self, xml) -> bytes:
         """Firma el XML (bytes o Element) y devuelve los bytes firmados."""
-        raiz = xml if etree.iselement(xml) else etree.fromstring(xml)
+        # `strip_cdata=False`: por defecto lxml convierte el CDATA en texto
+        # escapado, y hay receptores que no leen así el AttachedDocument.
+        raiz = xml if etree.iselement(xml) else etree.fromstring(
+            xml, etree.XMLParser(strip_cdata=False)
+        )
 
         contenido = self._segunda_extension(raiz)
         self._construir_firma(raiz, contenido)

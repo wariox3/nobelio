@@ -158,6 +158,40 @@ class FirmaXAdESTests(TestCase):
         sig.getparent().remove(sig)
         self.assertEqual(valores[""], digest(arbol))
 
+    def test_el_contenedor_firmado_conserva_el_cdata(self):
+        """Hay receptores que buscan el `<![CDATA[` literal y no leen el escapado."""
+        factura = self._firmar()
+        acuse = b'<?xml version="1.0" encoding="UTF-8"?><ApplicationResponse/>'
+        contenedor = ubl.ConstructorAttachedDocument(
+            self.documento, software=self.software, ambiente=2,
+            xml_documento=factura, application_response=acuse,
+        ).generar_xml()
+
+        firmado = firma.FirmadorXAdES(
+            self.llave, self.cert, policy_id=settings.DIAN_POLICY_ID,
+            policy_hash="dGVzdGhhc2g=",
+        ).firmar(contenedor)
+
+        self.assertEqual(firmado.count(b"<cbc:Description><![CDATA[<?xml"), 2)
+        self.assertNotIn(b"&lt;", firmado)
+        raiz = etree.fromstring(firmado)
+        textos = [n.text for n in raiz.iter(f"{{{ubl.NS['cbc']}}}Description")]
+        self.assertEqual(textos, [factura.decode(), acuse.decode()])
+        # El CDATA no toca la firma: la C14N lo trata como texto.
+        sig = raiz.find("ext:UBLExtensions//ds:Signature", ubl.NS)
+        info = sig.find("ds:SignedInfo", ubl.NS)
+        self.cert.public_key().verify(
+            base64.b64decode(sig.findtext("ds:SignatureValue", namespaces=ubl.NS)),
+            etree.tostring(info, method="c14n"), padding.PKCS1v15(), hashes.SHA256(),
+        )
+        sig.getparent().remove(sig)
+        self.assertEqual(
+            info.findtext("ds:Reference/ds:DigestValue", namespaces=ubl.NS),
+            base64.b64encode(
+                hashlib.sha256(etree.tostring(raiz, method="c14n")).digest()
+            ).decode(),
+        )
+
     def test_xml_firmado_valida_contra_xsd(self):
         xml = self._firmar()
         xsd_path = settings.DIAN_XSD_DIR / "maindoc" / "UBL-Invoice-2.1.xsd"
