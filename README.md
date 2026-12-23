@@ -485,10 +485,15 @@ curl -H "Authorization: Api-Key $API_KEY" http://localhost:8000/api/monitor/
 ### 8. Informe de consumo
 
 `GET /api/informes/consumo/?fecha_desde=2026-12-01&fecha_hasta=2026-12-31` da los
-totales del periodo: `{"documentos": 120, "nominas": 15, "eventos": 60}`.
+totales del periodo, con una fila por emisor:
+
+```json
+[{"emisor": 2, "razon_social": "Empresa SAS", "numero_identificacion": "900123456",
+  "documentos": 120, "nominas": 15, "eventos": 60}]
+```
 
 Las dos fechas son obligatorias e inclusivas; `&emisor=<id>` acota a uno, y sin
-él suma todos los del alcance. Solo cuenta lo que la DIAN aceptó en producción;
+él salen todos los del alcance, en cero los que no tuvieron consumo. Solo cuenta lo que la DIAN aceptó en producción;
 en los eventos RADIAN de los documentos recibidos, los `registrado`.
 
 ### Notas crédito/débito
@@ -580,7 +585,7 @@ nobelio/
 │   ├── documentos/          Documento electrónico, detalles, impuestos, receptor, API
 │   ├── nomina/              Nómina electrónica: empleado, nómina, conceptos y API
 │   ├── monitor/             GET /api/monitor/: el tablero de monitoreo en una respuesta
-│   ├── informes/            GET /api/informes/consumo/: totales de un periodo
+│   ├── informes/            GET /api/informes/consumo/: totales de un periodo por emisor
 │   └── dian/                Núcleo DIAN:
 │       ├── identificadores.py   CUFE / CUDE / código de seguridad
 │       ├── ubl.py              Generación XML UBL 2.1 (factura, notas, soporte)

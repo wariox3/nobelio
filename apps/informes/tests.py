@@ -1,4 +1,4 @@
-"""`GET /api/informes/consumo/`: totales de un periodo."""
+"""`GET /api/informes/consumo/`: totales de un periodo, por emisor."""
 from datetime import date, time
 from itertools import count
 
@@ -29,8 +29,9 @@ class ConsumoTests(APITestCase):
         cls.numeros = count(1)
         cls.nomina_base = crear_emisor_de_nomina(cls.c, nit="901192049")
         cls.emisor_nomina = cls.nomina_base["emisor"]
+        cls.ajeno = crear_usuario("ajeno")
         cls.emisor_ajeno = crear_emisor_de_nomina(
-            {**cls.c, "usuario": crear_usuario("ajeno")}, nit="900123456",
+            {**cls.c, "usuario": cls.ajeno}, nit="900123456",
         )["emisor"]
         correo = Correo.objects.create(
             alias="901192048", emisor=cls.emisor, sha256="a" * 64, raw_key="k.eml",
@@ -101,32 +102,51 @@ class ConsumoTests(APITestCase):
         self.assertEqual(respuesta.status_code, 200, respuesta.data)
         return respuesta.data
 
-    def test_totales_de_los_emisores_propios(self):
-        self.assertEqual(self.pedir(), {"documentos": 2, "nominas": 1, "eventos": 3})
+    def totales(self, **params):
+        """``{emisor: (documentos, nominas, eventos)}`` de la respuesta."""
+        return {
+            f["emisor"]: (f["documentos"], f["nominas"], f["eventos"])
+            for f in self.pedir(**params)
+        }
+
+    def test_una_fila_por_emisor_propio(self):
+        self.assertEqual(
+            self.totales(), {self.emisor.id: (2, 0, 3), self.emisor_nomina.id: (0, 1, 0)},
+        )
+
+    def test_la_fila_identifica_al_emisor(self):
+        self.assertEqual(self.pedir(emisor=self.emisor.id), [{
+            "emisor": self.emisor.id,
+            "razon_social": self.emisor.razon_social,
+            "numero_identificacion": self.emisor.numero_identificacion,
+            "documentos": 2, "nominas": 0, "eventos": 3,
+        }])
 
     def test_el_staff_ve_todos_los_emisores(self):
         self.client.force_authenticate(crear_usuario("staff", is_staff=True))
-        self.assertEqual(self.pedir(), {"documentos": 3, "nominas": 1, "eventos": 3})
+        self.assertEqual(self.totales(), {
+            self.emisor.id: (2, 0, 3),
+            self.emisor_nomina.id: (0, 1, 0),
+            self.emisor_ajeno.id: (1, 0, 0),
+        })
 
-    def test_filtra_por_emisor(self):
-        self.assertEqual(
-            self.pedir(emisor=self.emisor.id), {"documentos": 2, "nominas": 0, "eventos": 3},
-        )
-        self.assertEqual(
-            self.pedir(emisor=self.emisor_nomina.id),
-            {"documentos": 0, "nominas": 1, "eventos": 0},
-        )
+    def test_un_emisor_ajeno_no_sale(self):
+        self.assertEqual(self.pedir(emisor=self.emisor_ajeno.id), [])
 
-    def test_un_emisor_ajeno_sale_en_cero(self):
-        self.assertEqual(
-            self.pedir(emisor=self.emisor_ajeno.id),
-            {"documentos": 0, "nominas": 0, "eventos": 0},
-        )
+    def test_un_emisor_compartido_no_se_cuenta_doble(self):
+        self.emisor.usuarios.add(self.usuario, self.ajeno)
+        self.assertEqual(self.totales()[self.emisor.id], (2, 0, 3))
 
     def test_un_solo_dia(self):
         self.assertEqual(
-            self.pedir(fecha_hasta="2026-12-01"),
-            {"documentos": 1, "nominas": 1, "eventos": 1},
+            self.totales(fecha_hasta="2026-12-01"),
+            {self.emisor.id: (1, 0, 1), self.emisor_nomina.id: (0, 1, 0)},
+        )
+
+    def test_los_emisores_sin_consumo_salen_en_cero(self):
+        self.assertEqual(
+            self.totales(fecha_desde="2020-01-01", fecha_hasta="2020-01-31"),
+            {self.emisor.id: (0, 0, 0), self.emisor_nomina.id: (0, 0, 0)},
         )
 
     def test_parametros_invalidos_responden_400(self):
@@ -144,6 +164,6 @@ class ConsumoTests(APITestCase):
     def test_sin_credenciales_responde_401(self):
         self.assertEqual(APIClient().get(URL, PERIODO).status_code, 401)
 
-    def test_son_tres_consultas(self):
-        with self.assertNumQueries(3):
+    def test_son_cuatro_consultas(self):
+        with self.assertNumQueries(4):
             self.pedir()

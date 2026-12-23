@@ -6468,7 +6468,10 @@ paths:
     get:
       operationId: informes_consumo_retrieve
       description: |-
-        Total de documentos, nóminas y eventos de un periodo.
+        Totales de documentos, nóminas y eventos de un periodo, por emisor.
+
+        Una fila por cada emisor del alcance, en orden de razón social; los que
+        no tuvieron consumo en el periodo salen en cero.
 
         Solo cuenta lo que la DIAN aceptó (o registró, en los eventos) en
         **producción**. Cada evento cuenta por separado, también el acuse
@@ -6502,7 +6505,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/InformeConsumoRespuesta'
+                type: array
+                items:
+                  $ref: '#/components/schemas/InformeConsumoEmisor'
           description: ''
         '400':
           content:
@@ -14156,9 +14161,16 @@ components:
           type: integer
       required:
       - emisor
-    InformeConsumoRespuesta:
+    InformeConsumoEmisor:
       type: object
       properties:
+        emisor:
+          type: integer
+          description: Id del emisor.
+        razon_social:
+          type: string
+        numero_identificacion:
+          type: string
         documentos:
           type: integer
           description: Documentos aceptados por la DIAN, por `fecha_emision`.
@@ -14171,8 +14183,11 @@ components:
             la fecha de su firma.
       required:
       - documentos
+      - emisor
       - eventos
       - nominas
+      - numero_identificacion
+      - razon_social
     MonitorEmitidosPorHora:
       type: object
       properties:
