@@ -58,4 +58,5 @@ urlpatterns = [
     path("api/nomina/", include("apps.nomina.urls")),
     path("api/recepcion/", include("apps.recepcion.urls")),
     path("api/monitor/", include("apps.monitor.urls")),
+    path("api/informes/", include("apps.informes.urls")),
 ]

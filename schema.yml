@@ -3323,7 +3323,9 @@ paths:
         - `enviado` —se envió sin veredicto, como en el Set de Pruebas—: **se
           consulta y se aplica** el resultado, sin reenviar. Por eso no hay
           `actualizar-estado/`: el ERP llama a `emitir/` hasta que el estado sea
-          final.
+          final. Si la DIAN responde que no tiene el documento ("TrackId no
+          existe"), el envío nunca se registró: se reenvía el mismo XML
+          firmado, con el mismo CUFE, y `accion` sale `enviado`.
         - `aceptado` y `rechazado` responden 400. El rechazado no se reemite tal
           cual: su detalle se lee con `consultar/`, y se pasa a borrador con
           `reiniciar/` o se borra y se crea corregido.
@@ -3448,13 +3450,16 @@ paths:
         Arma lo que se le entrega al adquiriente y lo deja listo para enviar.
 
         ``POST /api/documentos/documento/{id}/notificar/`` en multipart, con
-        ``correo``, ``pdf`` y ``adjuntos`` opcionales (hasta 10 MB entre los
-        archivos). El resultado es siempre un zip, y dentro va siempre el
+        ``correo``, ``enlace_documento``, ``pdf`` y ``adjuntos`` opcionales
+        (hasta 10 MB entre los archivos). El resultado es siempre un zip, y dentro va siempre el
         AttachedDocument —el documento firmado y el acuse de la DIAN juntos—.
 
         Si viene ``correo``, reemplaza el del adquiriente del documento y el
         envío va ahí; si no, va al que ya tenía. El cambio se guarda aunque la
         pasarela falle, para que el reintento lo use.
+
+        Si viene ``enlace_documento``, el correo lleva un botón «Ver documento»
+        hacia esa URL. No se guarda: cada envío manda el suyo.
 
         Con ``?descargar=1`` **no envía** ni guarda el correo: devuelve el zip
         para revisarlo. Es la forma de ver qué se le va a mandar al cliente sin
@@ -6454,6 +6459,64 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '404':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/informes/consumo/:
+    get:
+      operationId: informes_consumo_retrieve
+      description: |-
+        Total de documentos, nóminas y eventos de un periodo.
+
+        Solo cuenta lo que la DIAN aceptó (o registró, en los eventos) en
+        **producción**. Cada evento cuenta por separado, también el acuse
+        automático; el documento recibido en sí no cuenta.
+      parameters:
+      - in: query
+        name: emisor
+        schema:
+          type: integer
+        description: Acota a un emisor (dentro del alcance). Sin él, todos.
+      - in: query
+        name: fecha_desde
+        schema:
+          type: string
+          format: date
+        description: Primer día del periodo, inclusive.
+        required: true
+      - in: query
+        name: fecha_hasta
+        schema:
+          type: string
+          format: date
+        description: Último día del periodo, inclusive.
+        required: true
+      tags:
+      - informes
+      security:
+      - LlaveApi: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InformeConsumoRespuesta'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: ''
+        '429':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
           description: Error
           content:
             application/json:
@@ -12506,9 +12569,10 @@ components:
             DIAN.
         accion:
           type: string
-          description: 'Qué hizo esta llamada: `enviado` (firmó si hacía falta y envió)
-            o `consultado` (estaba enviado sin veredicto: consultó y aplicó el resultado,
-            sin reenviar).'
+          description: 'Qué hizo esta llamada: `enviado` (firmó si hacía falta y envió;
+            también cuando estaba enviado y la DIAN dijo no tenerlo: reenvió el mismo
+            XML firmado) o `consultado` (estaba enviado sin veredicto: consultó y
+            aplicó el resultado, sin reenviar).'
         track_id:
           type: string
           description: ZipKey si salió al Set de Pruebas; identificador del envío
@@ -12554,9 +12618,10 @@ components:
             DIAN.
         accion:
           type: string
-          description: 'Qué hizo esta llamada: `enviado` (firmó si hacía falta y envió)
-            o `consultado` (estaba enviado sin veredicto: consultó y aplicó el resultado,
-            sin reenviar).'
+          description: 'Qué hizo esta llamada: `enviado` (firmó si hacía falta y envió;
+            también cuando estaba enviado y la DIAN dijo no tenerlo: reenvió el mismo
+            XML firmado) o `consultado` (estaba enviado sin veredicto: consultó y
+            aplicó el resultado, sin reenviar).'
         track_id:
           type: string
           description: ZipKey si salió al Set de Pruebas; identificador del envío
@@ -14091,6 +14156,23 @@ components:
           type: integer
       required:
       - emisor
+    InformeConsumoRespuesta:
+      type: object
+      properties:
+        documentos:
+          type: integer
+          description: Documentos aceptados por la DIAN, por `fecha_emision`.
+        nominas:
+          type: integer
+          description: Nóminas aceptadas por la DIAN, por `fecha_generacion`.
+        eventos:
+          type: integer
+          description: Eventos RADIAN registrados sobre documentos recibidos, por
+            la fecha de su firma.
+      required:
+      - documentos
+      - eventos
+      - nominas
     MonitorEmitidosPorHora:
       type: object
       properties:
@@ -15457,6 +15539,14 @@ components:
         correo:
           type: string
           maxLength: 500
+        enlace_documento:
+          description: URL http(s) que el correo muestra como botón «Ver documento».
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 2000
+          - type: string
+            maxLength: 0
         pdf:
           type: string
           format: binary

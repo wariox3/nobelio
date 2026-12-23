@@ -99,6 +99,7 @@ LOCAL_APPS = [
     "apps.dian",
     "apps.recepcion",
     "apps.monitor",
+    "apps.informes",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
