@@ -7,6 +7,7 @@ from rest_framework.test import APIClient, APITestCase
 from apps.catalogos.models import EventoRadian
 from apps.documentos.models import Documento, DocumentoEstado, DocumentoTipo
 from apps.documentos.tests_utils import crear_documento_factura, crear_usuario
+from apps.emisores.models import Cuenta, Emisor
 from apps.nomina.models import Nomina
 from apps.nomina.tests_utils import crear_emisor_de_nomina, crear_nomina
 from apps.recepcion.models import Correo, EstadoEvento, Evento
@@ -133,6 +134,19 @@ class ConsumoTests(APITestCase):
     def test_un_emisor_ajeno_no_sale(self):
         self.assertEqual(self.pedir(emisor=self.emisor_ajeno.id), [])
 
+    def test_filtra_por_la_cuenta_del_emisor(self):
+        cuenta = Cuenta.objects.create(nombre="torio")
+        # El ajeno es de la misma cuenta, pero sigue fuera del alcance.
+        Emisor.objects.filter(
+            pk__in=[self.emisor.id, self.emisor_ajeno.id],
+        ).update(cuenta=cuenta)
+        self.assertEqual(self.totales(cuenta=cuenta.id), {self.emisor.id: (2, 0, 3)})
+        self.assertEqual(
+            self.pedir(cuenta=cuenta.id, emisor=self.emisor_nomina.id), [],
+        )
+        otra = Cuenta.objects.create(nombre="otra")
+        self.assertEqual(self.pedir(cuenta=otra.id), [])
+
     def test_un_emisor_compartido_no_se_cuenta_doble(self):
         self.emisor.usuarios.add(self.usuario, self.ajeno)
         self.assertEqual(self.totales()[self.emisor.id], (2, 0, 3))
@@ -157,6 +171,7 @@ class ConsumoTests(APITestCase):
             {**PERIODO, "fecha_desde": "01/12/2026"},
             {**PERIODO, "fecha_desde": "2027-01-01"},
             {**PERIODO, "emisor": "abc"},
+            {**PERIODO, "cuenta": "abc"},
         ):
             with self.subTest(params=params):
                 self.assertEqual(self.client.get(URL, params).status_code, 400)

@@ -284,6 +284,10 @@ ni `1`). Si algún valor no cumple, la respuesta es 400 con código `tipo_invali
 en cada campo que falla, todos juntos y antes que cualquier otro error. Vale para
 crear y para editar.
 
+**Listar los emisores** es `GET /api/emisores/emisor/`: los del alcance, del más
+nuevo al más viejo. `?cuenta=<id>` acota a los de una cuenta y `?search=` busca
+por razón social o identificación.
+
 **Editar un emisor** es solo por `PATCH /api/emisores/emisor/{id}/` (PUT responde
 405), y solo admite estos campos:
 
@@ -492,8 +496,9 @@ totales del periodo, con una fila por emisor:
   "documentos": 120, "nominas": 15, "eventos": 60}]
 ```
 
-Las dos fechas son obligatorias e inclusivas; `&emisor=<id>` acota a uno, y sin
-él salen todos los del alcance, en cero los que no tuvieron consumo. Solo cuenta lo que la DIAN aceptó en producción;
+Las dos fechas son obligatorias e inclusivas; `&emisor=<id>` acota a uno y
+`&cuenta=<id>` a los emisores de una cuenta. Sin filtros salen todos los del
+alcance, en cero los que no tuvieron consumo. Solo cuenta lo que la DIAN aceptó en producción;
 en los eventos RADIAN de los documentos recibidos, los `registrado`.
 
 ### Notas crédito/débito

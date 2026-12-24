@@ -21,14 +21,14 @@ class CuentaTests(APITestCase):
         )
         self.client.force_authenticate(self.admin)
 
-    def crear_emisor(self, cuenta=None):
+    def crear_emisor(self, cuenta=None, nit="901192048"):
         c = self.cat
         return Emisor.objects.create(
             usuario=self.admin,
             cuenta=cuenta,
             razon_social="Semantica Digital S.A.S",
             tipo_identificacion=c["nit"],
-            numero_identificacion="901192048",
+            numero_identificacion=nit,
             tipo_organizacion=c["juridica"],
             pais=c["colombia"],
             departamento=c["antioquia"],
@@ -117,6 +117,31 @@ class CuentaTests(APITestCase):
                 )
         emisor.refresh_from_db()
         self.assertEqual(emisor.cuenta, cuenta)
+
+    def listar(self, **params):
+        resp = self.client.get(URL_EMISORES, params)
+        self.assertEqual(resp.status_code, status.HTTP_200_OK, resp.data)
+        return [e["id"] for e in resp.data["results"]]
+
+    def test_el_listado_se_filtra_por_cuenta(self):
+        cuenta = Cuenta.objects.create(nombre="RedDoc ERP")
+        otra = Cuenta.objects.create(nombre="Semantica ERP")
+        dentro = self.crear_emisor(cuenta=cuenta)
+        fuera = self.crear_emisor(nit="900123456")
+
+        self.assertEqual(self.listar(), [fuera.id, dentro.id])
+        self.assertEqual(self.listar(cuenta=cuenta.id), [dentro.id])
+        self.assertEqual(self.listar(cuenta=otra.id), [])
+
+    def test_el_filtro_por_cuenta_no_amplia_el_alcance(self):
+        cuenta = Cuenta.objects.create(nombre="RedDoc ERP")
+        self.crear_emisor(cuenta=cuenta)
+        self.client.force_authenticate(crear_usuario(nombre="Cliente"))
+        self.assertEqual(self.listar(cuenta=cuenta.id), [])
+
+    def test_un_filtro_de_cuenta_no_numerico_responde_400(self):
+        resp = self.client.get(URL_EMISORES, {"cuenta": "abc"})
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_una_cuenta_inexistente_se_rechaza(self):
         resp = self.client.post(

@@ -4349,6 +4349,12 @@ paths:
         ``campo_emisor`` es la ruta ORM del modelo hasta el emisor (``"emisor"`` en
         casi todos; ``"id"`` cuando el propio modelo es el emisor).
       parameters:
+      - in: query
+        name: cuenta
+        schema:
+          type: integer
+        description: Acota a los emisores de una cuenta (dentro del alcance). Sin
+          él, todos.
       - name: page
         required: false
         in: query
@@ -6477,6 +6483,12 @@ paths:
         **producción**. Cada evento cuenta por separado, también el acuse
         automático; el documento recibido en sí no cuenta.
       parameters:
+      - in: query
+        name: cuenta
+        schema:
+          type: integer
+        description: Acota a los emisores de una cuenta (dentro del alcance). Sin
+          él, todos.
       - in: query
         name: emisor
         schema:

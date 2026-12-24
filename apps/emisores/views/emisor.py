@@ -1,7 +1,8 @@
 """API del emisor."""
 
 import requests
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -10,11 +11,22 @@ from rest_framework.response import Response
 from apps.dian import servicios as dian
 from apps.dian import soap
 from apps.emisores import models, serializers
-from apps.nucleo.api import ErrorPasarela, ErrorSolicitud
+from apps.nucleo.api import ErrorPasarela, ErrorSolicitud, entero_de_query
 from apps.seguridad.alcance import AlcanceEmisorMixin, usuario_del_request
 from apps.utilidades.rues import RuesNoDisponible, consultar_detalle
 
 
+@extend_schema_view(
+    list=extend_schema(
+        parameters=[
+            OpenApiParameter(
+                name="cuenta", type=OpenApiTypes.INT, location=OpenApiParameter.QUERY,
+                description="Acota a los emisores de una cuenta (dentro del alcance). "
+                "Sin él, todos.",
+            ),
+        ],
+    ),
+)
 class EmisorViewSet(AlcanceEmisorMixin, viewsets.ModelViewSet):
 
     campo_emisor = "id"
@@ -43,6 +55,9 @@ class EmisorViewSet(AlcanceEmisorMixin, viewsets.ModelViewSet):
             consulta = consulta.prefetch_related(None).prefetch_related(
                 "responsabilidades"
             ).select_related("municipio").order_by("-id")
+            cuenta = entero_de_query(self.request.query_params, "cuenta")
+            if cuenta is not None:
+                consulta = consulta.filter(cuenta=cuenta)
         return consulta
 
     # Lo que impide borrar el emisor: (relación inversa, cómo se nombra).

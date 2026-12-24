@@ -67,6 +67,11 @@ class ConsumoView(APIView):
                 name="emisor", type=OpenApiTypes.INT, location=OpenApiParameter.QUERY,
                 description="Acota a un emisor (dentro del alcance). Sin él, todos.",
             ),
+            OpenApiParameter(
+                name="cuenta", type=OpenApiTypes.INT, location=OpenApiParameter.QUERY,
+                description="Acota a los emisores de una cuenta (dentro del alcance). "
+                "Sin él, todos.",
+            ),
         ],
         responses={200: RESPUESTA_CONSUMO, 400: ErrorSerializer},
     )
@@ -86,6 +91,7 @@ class ConsumoView(APIView):
         if desde > hasta:
             raise ErrorSolicitud("'fecha_desde' no puede ser posterior a 'fecha_hasta'.")
         emisor = entero_de_query(params, "emisor")
+        cuenta = entero_de_query(params, "cuenta")
 
         def por_emisor(modelo, campo_fecha, **aceptado):
             qs = acotar_al_alcance(modelo.objects.all(), request).filter(
@@ -95,6 +101,8 @@ class ConsumoView(APIView):
             )
             if emisor is not None:
                 qs = qs.filter(emisor=emisor)
+            if cuenta is not None:
+                qs = qs.filter(emisor__cuenta=cuenta)
             # `order_by()` quita el orden del modelo, que entraría en el GROUP BY.
             return dict(
                 qs.order_by().values_list("emisor").annotate(total=Count("pk"))
@@ -109,6 +117,8 @@ class ConsumoView(APIView):
         emisores = acotar_al_alcance(Emisor.objects.all(), request, "id")
         if emisor is not None:
             emisores = emisores.filter(pk=emisor)
+        if cuenta is not None:
+            emisores = emisores.filter(cuenta=cuenta)
         emisores = emisores.order_by("razon_social", "pk").values(
             "id", "razon_social", "numero_identificacion",
         )
