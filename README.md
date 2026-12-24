@@ -503,10 +503,27 @@ en los eventos RADIAN de los documentos recibidos, los `registrado`.
 
 ### Notas crédito/débito
 
-Mismo flujo cambiando `documento_tipo`: `nota_credito` y `nota_debito` requieren
+Mismo flujo cambiando `documento_tipo`: `nota_credito` y `nota_debito` llevan
 `documento_referencia` (el id de la factura que corrigen) y un
 `concepto_correccion` de la lista de su tipo. Usan CUDE y no llevan resolución:
-heredan la numeración del documento que corrigen.
+heredan la numeración del documento que corrigen. Sin referencia salen como
+«sin referencia a facturas», salvo la anulación (concepto 2), que la exige.
+
+**Si el documento corregido se emitió en otro sistema**, no hay que crearlo en
+nobelio: en vez de `documento_referencia` se mandan sus datos. Lo admiten la
+nota crédito y la nota de ajuste al documento soporte.
+
+```json
+"documento_referencia_externo": {
+  "numero": "FE123",
+  "cufe_cude": "<CUFE de la factura o CUDS del soporte, 96 hexadecimales>",
+  "fecha": "2026-11-20"
+}
+```
+
+Las dos referencias a la vez responden 400, y también un CUFE/CUDS que ya es de
+un documento de ese emisor en nobelio: el error trae el id que hay que usar. Que
+el documento exista y esté aceptado solo lo comprueba la DIAN, al emitir la nota.
 
 ### Documento soporte
 
@@ -543,7 +560,8 @@ país del vendedor.
 
 Es a la que se corrige un documento soporte lo que la nota crédito es a la
 factura: se crea con `documento_tipo` = `nota_ajuste`, el `documento_referencia`
-del DS que ajusta y un `concepto_correccion` de su **propia** lista
+del DS que ajusta (o `documento_referencia_externo`, si se emitió en otro
+sistema) y un `concepto_correccion` de su **propia** lista
 (`ConceptoNotaAjuste`: 1 devolución parcial, 2 anulación, 3 rebaja o descuento,
 4 ajuste de precio, 5 otros). Repite las partes del DS —el `adquiriente` sigue
 siendo el vendedor— y con ellas las retenciones y la fecha de compra de cada

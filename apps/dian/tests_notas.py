@@ -263,6 +263,44 @@ class DocumentoSoporteTests(NotasTestBase):
             self.fail("Documento soporte inválido:\n" + str(esquema.error_log))
 
 
+class NotaCreditoReferenciaExternaTests(NotasTestBase):
+    """Nota crédito que anula una factura emitida en otro sistema."""
+
+    CUFE = "cd" * 48
+
+    def _xml(self):
+        nota = self._crear_nota(doc.DocumentoTipo.Codigo.NOTA_CREDITO, "NC1", 1)
+        nota.documento_referencia = None
+        nota.documento_referencia_externo = {
+            "numero": "FE123", "cufe_cude": self.CUFE, "fecha": "2024-01-15",
+        }
+        nota.concepto_correccion = doc.Documento.ConceptoNotaCredito.ANULACION
+        nota.save(update_fields=[
+            "documento_referencia", "documento_referencia_externo", "concepto_correccion",
+        ])
+        return ubl.constructor_para(nota, software=self.base["software"], ambiente=2).generar_xml()
+
+    def test_sale_como_nota_con_referencia_a_la_factura_externa(self):
+        arbol = etree.fromstring(self._xml())
+        cbc, cac = (f"{{{ubl.NS[p]}}}" for p in ("cbc", "cac"))
+        # 20, con referencia a factura; no 22, que es sin ella.
+        self.assertEqual(arbol.findtext(f"{cbc}CustomizationID"), "20")
+        disc = arbol.find(f"{cac}DiscrepancyResponse")
+        self.assertEqual(disc.findtext(f"{cbc}ReferenceID"), "FE123")
+        self.assertEqual(disc.findtext(f"{cbc}ResponseCode"), "2")
+        ref = arbol.find(f"{cac}BillingReference/{cac}InvoiceDocumentReference")
+        self.assertEqual(ref.findtext(f"{cbc}ID"), "FE123")
+        self.assertEqual(ref.findtext(f"{cbc}IssueDate"), "2024-01-15")
+        uuid = ref.find(f"{cbc}UUID")
+        self.assertEqual(uuid.text, self.CUFE)
+        self.assertEqual(uuid.get("schemeName"), "CUFE-SHA384")
+
+    def test_valida_contra_xsd(self):
+        esquema, arbol = _validar_xsd(self._xml(), "UBL-CreditNote-2.1.xsd")
+        if not esquema.validate(arbol):
+            self.fail("Nota crédito inválida:\n" + str(esquema.error_log))
+
+
 class NotaAjusteReferenciaExternaTests(NotasTestBase):
     """Nota de ajuste sobre un documento soporte emitido en otro sistema.
 

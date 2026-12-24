@@ -239,7 +239,8 @@ def mensaje_referencia_de_otro_ambiente(referencia):
 
 MENSAJE_ANULACION_SIN_REFERENCIA = (
     "Una anulación de factura (concepto 2) debe referenciar la factura que "
-    "anula: indique su id en `documento_referencia`."
+    "anula: indique su id en `documento_referencia` o, si se emitió en otro "
+    "sistema, sus datos en `documento_referencia_externo`."
 )
 
 
@@ -277,8 +278,17 @@ def mensaje_referencia_externa_no_aplica(tipo):
     """Mensaje para un documento que no admite referencia externa y la trae."""
     return (
         f"{tipo.nombre} no admite `documento_referencia_externo`: por ahora solo "
-        "la nota de ajuste al documento soporte puede corregir un documento "
-        "emitido en otro sistema."
+        "la nota crédito y la nota de ajuste al documento soporte pueden corregir "
+        "un documento emitido en otro sistema."
+    )
+
+
+def mensaje_referencia_externa_en_nobelio(documento):
+    """Mensaje para una referencia externa a un documento que sí está en nobelio."""
+    return (
+        f"El documento {documento.numero} con ese CUFE/CUDE/CUDS está en nobelio: "
+        f"indique su id ({documento.pk}) en `documento_referencia` en vez de "
+        "`documento_referencia_externo`."
     )
 
 
@@ -537,8 +547,8 @@ class DocumentoCrearSerializer(EstructuraEstricta, serializers.ModelSerializer):
         queryset=models.Documento.objects.select_related("documento_tipo", "estado"),
         required=False, allow_null=True,
     )
-    # El documento corregido cuando se emitió en otro sistema (solo la nota de
-    # ajuste, por ahora): excluyente con `documento_referencia`.
+    # El documento corregido cuando se emitió en otro sistema (solo la nota
+    # crédito y la de ajuste, por ahora): excluyente con `documento_referencia`.
     documento_referencia_externo = DocumentoReferenciaExternoSerializer(
         required=False, allow_null=True,
     )
@@ -672,7 +682,7 @@ class DocumentoCrearSerializer(EstructuraEstricta, serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"documento_referencia": "No pertenece al emisor del documento."}
             )
-        externo = self._referencia_externa(attrs, tipo, referencia)
+        externo = self._referencia_externa(attrs, tipo, referencia, emisor)
         # Una nota sin referencia es un documento que nace muerto: se crea bien,
         # consume un consecutivo y solo falla al emitirlo, cuando ya no se puede
         # editar. La misma regla la exige `generar_y_firmar`.
@@ -998,13 +1008,15 @@ class DocumentoCrearSerializer(EstructuraEstricta, serializers.ModelSerializer):
                 "documento_referencia": mensaje_referencia_de_otro_ambiente(referencia),
             })
 
-    def _referencia_externa(self, attrs, tipo, referencia):
+    def _referencia_externa(self, attrs, tipo, referencia, emisor):
         """El documento corregido emitido en otro sistema, ya validado.
 
         Solo lo admiten las notas de ``TIPOS_CON_REFERENCIA_EXTERNA`` y nunca
         junto con `documento_referencia`: la nota corrige un documento, y dos
         referencias dejarían al XML eligiendo cuál. La fecha no puede ser
         posterior a la de la nota: no se corrige lo que todavía no existía.
+        Y si el documento sí está en nobelio se pide su id: como externo se
+        saltaría lo que `_validar_referencia` comprueba y quedaría sin enlazar.
 
         Lo demás que `_validar_referencia` mira en un documento de nobelio
         —tipo, estado, ambiente— aquí no se puede: no está en la base. Lo
@@ -1033,6 +1045,15 @@ class DocumentoCrearSerializer(EstructuraEstricta, serializers.ModelSerializer):
                     "fecha": [MENSAJE_REFERENCIA_EXTERNA_POSTERIOR],
                 }}
             )
+        # En minúsculas, que es como nobelio guarda los que calcula.
+        propio = models.Documento.objects.filter(
+            emisor=emisor, cufe_cude=externo["cufe_cude"].lower(),
+        ).only("numero").first()
+        if propio is not None:
+            raise serializers.ValidationError({
+                "documento_referencia_externo":
+                    mensaje_referencia_externa_en_nobelio(propio),
+            })
         return externo
 
     def _validar_anulacion_sin_referencia(self, attrs, tipo, referencia):

@@ -85,9 +85,11 @@ class DocumentoTipo(ModeloConFechas):
 
     # Las notas que pueden corregir un documento emitido en otro sistema, que
     # no está en nobelio: lo describen en `documento_referencia_externo` en vez
-    # de apuntarlo con `documento_referencia`. Por ahora solo la nota de
-    # ajuste; el dato es genérico (`cufe_cude`) para sumar las demás notas.
+    # de apuntarlo con `documento_referencia`. Por ahora la nota
+    # crédito y la de ajuste al documento soporte; el dato es genérico
+    # (`cufe_cude`) para sumar las demás notas.
     CODIGOS_CON_REFERENCIA_EXTERNA = frozenset({
+        Codigo.NOTA_CREDITO,
         Codigo.NOTA_AJUSTE,
     })
 

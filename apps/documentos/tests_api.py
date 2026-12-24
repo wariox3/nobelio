@@ -40,7 +40,6 @@ from apps.documentos.serializers.documento_detalle import (
 from apps.documentos.serializers.adquiriente import (
     CODIGO_PERSONA_NATURAL,
     mensaje_falta_en_colombia,
-    mensaje_falta_en_persona_natural,
     mensaje_identificacion_de_persona,
     mensaje_municipio_de_otro_departamento,
 )
@@ -64,6 +63,7 @@ from apps.documentos.serializers.documento import (
     MENSAJE_DOS_REFERENCIAS,
     MENSAJE_REFERENCIA_EXTERNA_POSTERIOR,
     mensaje_nota_sin_referencia,
+    mensaje_referencia_externa_en_nobelio,
     mensaje_referencia_externa_no_aplica,
 )
 from apps.documentos.serializers.documento_referencia_externo import (
@@ -1653,7 +1653,7 @@ class DocumentoAPITests(APITestCase):
             {Codigo.NOTA_AJUSTE, Codigo.NOTA_AJUSTE_DE_CREDITO, Codigo.NOTA_AJUSTE_DE_DEBITO},
         )
 
-    # --- Nota de ajuste sobre un documento soporte de otro sistema ----------
+    # --- Notas sobre un documento emitido en otro sistema --------------------
 
     CUDS_EXTERNO = "ab" * 48
 
@@ -1697,11 +1697,43 @@ class DocumentoAPITests(APITestCase):
         )
         self.assertIn("documento_referencia_externo", mensaje_nota_sin_referencia(tipo))
 
-    def test_la_nota_credito_no_admite_referencia_externa(self):
-        """Por ahora solo la nota de ajuste: la de factura sigue como estaba."""
-        tipo = DocumentoTipo.objects.get(codigo=DocumentoTipo.Codigo.NOTA_CREDITO)
+    def test_la_nota_credito_se_crea_con_referencia_externa(self):
+        """También la anulación: la factura que anula es la externa."""
+        externo = self._referencia_externa(numero="FE123")
+        Concepto = Documento.ConceptoNotaCredito
+        for i, concepto in enumerate((Concepto.OTROS, Concepto.ANULACION), start=1):
+            with self.subTest(concepto=concepto):
+                resp = self._post(self._payload_nota(
+                    DocumentoTipo.Codigo.NOTA_CREDITO, concepto,
+                    consecutivo=i, numero=f"NC{i}",
+                    documento_referencia_externo=externo,
+                ))
+                self.assertEqual(resp.status_code, status.HTTP_201_CREATED, resp.data)
+                nota = Documento.objects.get(pk=resp.data["id"])
+                self.assertIsNone(nota.documento_referencia)
+                self.assertEqual(nota.documento_referencia_externo, externo)
+
+    def test_un_documento_de_nobelio_no_entra_como_externo(self):
+        """Con cualquier estado, y también con el CUFE en mayúsculas."""
+        self.documento.cufe_cude = self.CUDS_EXTERNO
+        self.documento.save(update_fields=["cufe_cude"])
+        for cufe in (self.CUDS_EXTERNO, self.CUDS_EXTERNO.upper()):
+            with self.subTest(cufe=cufe):
+                resp = self._post(self._payload_nota(
+                    DocumentoTipo.Codigo.NOTA_CREDITO, Documento.ConceptoNotaCredito.OTROS,
+                    documento_referencia_externo=self._referencia_externa(cufe_cude=cufe),
+                ))
+                self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST, resp.data)
+                self.assertEqual(errores_por_campo(resp), {
+                    "documento_referencia_externo":
+                        [mensaje_referencia_externa_en_nobelio(self.documento)],
+                })
+
+    def test_la_nota_debito_no_admite_referencia_externa(self):
+        tipo = DocumentoTipo.objects.get(codigo=DocumentoTipo.Codigo.NOTA_DEBITO)
         resp = self._post(self._payload_nota(
-            DocumentoTipo.Codigo.NOTA_CREDITO, Documento.ConceptoNotaCredito.OTROS,
+            DocumentoTipo.Codigo.NOTA_DEBITO, Documento.ConceptoNotaDebito.GASTOS,
+            prefijo="ND", numero="ND1",
             documento_referencia_externo=self._referencia_externa(),
         ))
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST, resp.data)
@@ -1858,15 +1890,14 @@ class DocumentoAPITests(APITestCase):
         self.assertEqual(resp.status_code, status.HTTP_201_CREATED, resp.data)
         self.assertEqual(resp.data["adquiriente"]["responsabilidades"], [])
 
-    def test_persona_natural_sin_nombres_no_se_crea(self):
+    def test_persona_natural_sin_nombres_se_crea(self):
+        """El nombre desglosado es opcional: basta la razón social."""
         resp = self._crear_con(self._payload_persona_natural())
-        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST, resp.data)
-        self.assertEqual(errores_por_campo(resp), {
-            "adquiriente.primer_nombre": [mensaje_falta_en_persona_natural("primer_nombre")],
-            "adquiriente.primer_apellido": [
-                mensaje_falta_en_persona_natural("primer_apellido")
-            ],
-        })
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED, resp.data)
+        adquiriente = Documento.objects.get(pk=resp.data["id"]).adquiriente
+        self.assertEqual(adquiriente.razon_social, "Ana Pérez")
+        for campo in ("primer_nombre", "segundo_nombre", "primer_apellido", "segundo_apellido"):
+            self.assertEqual(getattr(adquiriente, campo), "", campo)
 
     def test_persona_natural_sin_segundo_nombre_ni_segundo_apellido_se_crea(self):
         payload = self._payload_persona_natural(primer_nombre="Ana", primer_apellido="Pérez")
@@ -1904,17 +1935,15 @@ class DocumentoAPITests(APITestCase):
         for campo in ("primer_nombre", "segundo_nombre", "primer_apellido", "segundo_apellido"):
             self.assertEqual(getattr(adquiriente, campo), "", campo)
 
-    def test_persona_natural_con_nombres_en_null_no_se_crea(self):
+    def test_persona_natural_con_nombres_en_null_se_crea(self):
         payload = self._payload_persona_natural(primer_nombre=None, primer_apellido=None)
 
         resp = self._crear_con(payload)
-        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST, resp.data)
-        self.assertEqual(errores_por_campo(resp), {
-            "adquiriente.primer_nombre": [mensaje_falta_en_persona_natural("primer_nombre")],
-            "adquiriente.primer_apellido": [
-                mensaje_falta_en_persona_natural("primer_apellido")
-            ],
-        })
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED, resp.data)
+        adquiriente = Documento.objects.get(pk=resp.data["id"]).adquiriente
+        self.assertEqual(adquiriente.razon_social, "Ana Pérez")
+        for campo in ("primer_nombre", "segundo_nombre", "primer_apellido", "segundo_apellido"):
+            self.assertEqual(getattr(adquiriente, campo), "", campo)
 
     def test_persona_natural_con_segundos_en_null_se_crea(self):
         payload = self._payload_persona_natural(

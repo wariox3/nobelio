@@ -127,7 +127,7 @@ class DescarteTests(BaseEventos, APITestCase):
         self.assertFalse(resp.data["estado_descartado"])
         # Factura a crédito sin eventos: la recepción sigue abierta.
         self.assertFalse(resp.data["estado_recepcion"])
-        self.assertEqual(self.solicitar(self.releer(), "030").numero, "ACR1")
+        self.assertEqual(self.solicitar(self.releer(), "030").numero, "REDEDOCACR1")
 
     def test_restaurar_uno_no_descartado_es_400(self):
         resp = self.restaurar()

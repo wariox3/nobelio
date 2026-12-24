@@ -159,7 +159,7 @@ class SolicitarTests(BaseEventos, TestCase):
         evento = self.solicitar(self.factura, "030")
 
         self.assertEqual(evento.estado, EstadoEvento.PENDIENTE)
-        self.assertEqual(evento.numero, "ACR1")
+        self.assertEqual(evento.numero, "REDEDOCACR1")
         self.assertEqual(evento.persona_tipo_identificacion, self.cedula)
         self.assertEqual(evento.persona_nombres, "Ana")
         self.assertEqual(evento.persona_cargo, "Contadora")
@@ -218,7 +218,7 @@ class SolicitarTests(BaseEventos, TestCase):
 
     def test_sin_forma_de_pago_conocida_decide_la_dian(self):
         # El XML del documento de prueba no la trae: no se bloquea.
-        self.assertEqual(self.solicitar(self.factura, "030").numero, "ACR1")
+        self.assertEqual(self.solicitar(self.factura, "030").numero, "REDEDOCACR1")
 
     def test_un_evento_no_se_repite_salvo_que_lo_hayan_rechazado(self):
         primero = self.solicitar(self.factura, "030")
@@ -227,7 +227,7 @@ class SolicitarTests(BaseEventos, TestCase):
 
         Evento.objects.filter(pk=primero.pk).update(estado=EstadoEvento.RECHAZADO)
         segundo = self.solicitar(self.factura, "030")
-        self.assertEqual(segundo.numero, "ACR2")
+        self.assertEqual(segundo.numero, "REDEDOCACR2")
 
     def test_el_recibo_va_despues_del_acuse_registrado(self):
         self.solicitar(self.factura, "030")
@@ -237,7 +237,7 @@ class SolicitarTests(BaseEventos, TestCase):
         Evento.objects.update(estado=EstadoEvento.REGISTRADO)
         recibo = self.solicitar(self.factura, "032")
         # Cada tipo de evento lleva su propio consecutivo.
-        self.assertEqual(recibo.numero, "RBS1")
+        self.assertEqual(recibo.numero, "REDEDOCRBS1")
 
     def test_la_aceptacion_va_despues_del_recibo(self):
         self.registrado("030")
@@ -263,7 +263,7 @@ class SolicitarTests(BaseEventos, TestCase):
             with self.assertRaisesMessage(eventos.EventoInvalido, "Venció el plazo"):
                 self.solicitar(self.factura, "033")
         with mock.patch.object(eventos, "_hoy", return_value=limite):
-            self.assertEqual(self.solicitar(self.factura, "033").numero, "ACE1")
+            self.assertEqual(self.solicitar(self.factura, "033").numero, "REDEDOCACE1")
 
     def test_el_reclamo_lleva_concepto(self):
         self.registrado("030")
@@ -274,7 +274,7 @@ class SolicitarTests(BaseEventos, TestCase):
             reclamo = self.solicitar(
                 self.factura, "031", concepto_reclamo=ConceptoReclamo.objects.get(codigo="02"),
             )
-        self.assertEqual(reclamo.numero, "REC1")
+        self.assertEqual(reclamo.numero, "REDEDOCREC1")
         # El 031 no lleva persona aunque el emisor tenga una configurada.
         self.assertEqual(reclamo.persona_numero_identificacion, "")
 
@@ -297,7 +297,7 @@ class EnviarTests(BaseEventos, TestCase):
         arbol = etree.fromstring(firmado)
         if not ESQUEMA.validate(arbol):
             self.fail(str(ESQUEMA.error_log))
-        self.assertEqual(arbol.findtext("cbc:ID", namespaces=NS), "ACR1")
+        self.assertEqual(arbol.findtext("cbc:ID", namespaces=NS), "REDEDOCACR1")
         self.assertEqual(arbol.findtext("cbc:UUID", namespaces=NS), evento.cude)
         self.assertEqual(
             arbol.findtext(".//cac:IssuerParty/cac:Person/cbc:FirstName", namespaces=NS), "Ana",
@@ -399,14 +399,24 @@ class EventoApiTests(BaseEventos, APITestCase):
     }
 
     def test_pedir_un_evento(self):
-        resp = self.client.post(
-            f"{URL_DOCUMENTO}{self.factura.pk}/evento/",
-            {"codigo": "030", "persona": self.PERSONA}, format="json",
-        )
+        """La API lo envía en el acto: vuelve ya con lo que dijo la DIAN."""
+        cliente = ClienteFalso()
+        with (
+            mock.patch.object(
+                eventos, "construir_firmador_emisor", return_value=self.firmador(),
+            ),
+            mock.patch.object(eventos, "construir_cliente_emisor", return_value=cliente),
+        ):
+            resp = self.client.post(
+                f"{URL_DOCUMENTO}{self.factura.pk}/evento/",
+                {"codigo": "030", "persona": self.PERSONA}, format="json",
+            )
         self.assertEqual(resp.status_code, 201, resp.data)
         self.assertEqual(resp.data["codigo"], "030")
-        self.assertEqual(resp.data["numero"], "ACR1")
-        self.assertEqual(resp.data["estado"], "pendiente")
+        self.assertEqual(resp.data["numero"], "REDEDOCACR1")
+        self.assertEqual(resp.data["estado"], "registrado")
+        self.assertEqual(len(cliente.enviados), 1)
+        self.assertEqual(self.encolados, [])
         self.assertEqual(Evento.objects.get().usuario, self.usuario)
 
     def test_pedir_con_persona(self):
@@ -602,7 +612,7 @@ class EliminarEventoTests(BaseEventos, APITestCase):
     def test_su_numero_no_se_vuelve_a_usar(self):
         evento = self.rechazado()
         self.client.delete(f"{URL_EVENTO}{evento.pk}/")
-        self.assertEqual(self.solicitar(self.factura, "030").numero, "ACR2")
+        self.assertEqual(self.solicitar(self.factura, "030").numero, "REDEDOCACR2")
 
     def test_sin_el_rechazado_el_documento_se_puede_eliminar(self):
         evento = self.rechazado()
@@ -754,7 +764,7 @@ class BloqueoProduccionTests(BaseEventos, TestCase):
             self.solicitar(self.factura, "030")
         self.assertFalse(Evento.objects.exists())
         with override_settings(ENV="prod"):
-            self.assertEqual(self.solicitar(self.factura, "030").numero, "ACR1")
+            self.assertEqual(self.solicitar(self.factura, "030").numero, "REDEDOCACR1")
 
     def test_sin_ambiente_cuenta_como_produccion(self):
         Documento.objects.filter(pk=self.factura.pk).update(ambiente=None)

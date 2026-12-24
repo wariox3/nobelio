@@ -315,8 +315,8 @@ class Documento(ModeloUUID, ModeloConFechas):
     # en nobelio: sus datos ante la DIAN, que son los que el XML necesita
     # (cac:BillingReference y cbc:ReferenceID). Forma:
     # ``{"numero": ..., "cufe_cude": ..., "fecha": "AAAA-MM-DD"}``. Excluyente
-    # con `documento_referencia`; por ahora solo lo admite la nota de ajuste al
-    # documento soporte (ver `DocumentoTipo.CODIGOS_CON_REFERENCIA_EXTERNA`).
+    # con `documento_referencia`; por ahora solo lo admiten la nota crédito y la
+    # de ajuste al documento soporte (ver `DocumentoTipo.CODIGOS_CON_REFERENCIA_EXTERNA`).
     documento_referencia_externo = models.JSONField(
         "documento de referencia externo", null=True, blank=True,
         help_text="Documento corregido emitido fuera de nobelio: número, "
